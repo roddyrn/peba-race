@@ -68,4 +68,4 @@ function draw(){g.setTransform(D,0,0,D,0,0);g.fillStyle='#101810';g.fillRect(0,0
 $('download').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([original],{type:'text/html'}));a.download='death-rally.html';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)};$('volume').value=Math.round(audioVolume*100);$('volumeText').textContent=$('volume').value+'%';$('volume').addEventListener('input',()=>{setVolume(Number($('volume').value)/100);$('volumeText').textContent=$('volume').value+'%'});build();menu();let last=performance.now();function loop(t){let dt=cl((t-last)/1000,0,.035);last=t;if(!window.raceNet?.active||window.raceNet.isHost)update(dt);window.raceNet?.tick(dt);audioTick(dt);draw();requestAnimationFrame(loop)}requestAnimationFrame(loop);
 
 if(document.querySelectorAll("#cars button").length)document.getElementById("startup").style.display="none";
-</script><script src="race-online.js"></script></html>
+</script><script src="firebase-runtime.js"></script><script src="race-online.js"></script></html>
