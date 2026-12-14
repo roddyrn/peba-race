@@ -4,7 +4,7 @@
 const el=id=>document.getElementById(id), status=msg=>{el('onlineStatus').textContent=msg};
 const cfg={apiKey:'',authDomain:'peba-chess.firebaseapp.com',databaseURL:'https://peba-chess-default-rtdb.firebaseio.com',projectId:'peba-chess',appId:'1:548281302246:web:f724b9d6c375bca38d4f27'};
 const root='pebaRaceV1', keysList=['left','right','gas','brake','gun','mis','mine','turbo','special'];
-let sdk,db,auth,uid,roomId='',roomData=null,unsubs=[],disconnects=[],inputClock=0,snapshotClock=0,heartbeat=0,writing=false,sending=false,connected=false,lastSnapshotAt=0,firstFinish=null,ending=false,joining=false,lastSeq=-1,sequence=0,roomEpoch=0,targets=[],currentRoomMeta=null,stopping=false;
+let sdk,db,auth,uid,roomId='',roomData=null,unsubs=[],disconnects=[],inputClock=0,snapshotClock=0,heartbeat=0,writing=false,sending=false,connected=false,lastSnapshotAt=0,firstFinish=null,ending=false,joining=false,lastSeq=-1,sequence=0,roomEpoch=0,targets=[],currentRoomMeta=null,stopping=false,joinedRace=false,offlineSince=0;
 const N=window.raceNet={active:false,isHost:false,starting:false,drivers:[],hostControls, tick};
 const onlineResultMenu=menu;
 const store=(k,v)=>{try{localStorage.setItem(k,v)}catch(_){}};
@@ -23,11 +23,11 @@ async function init(){
  const base='https://www.gstatic.com/firebasejs/10.12.5/';
  const [appMod,authMod,dbMod]=await Promise.all([import(base+'firebase-app.js'),import(base+'firebase-auth.js'),import(base+'firebase-database.js')]);
  sdk=dbMod;
- let app=appMod.getApps().find(a=>a.name==='peba-race')||appMod.initializeApp({...cfg,apiKey},'peba-race');
+ let app=appMod.getApps().find(a=>a.name==='[DEFAULT]')||appMod.initializeApp({...cfg,apiKey});
  auth=authMod.getAuth(app);await auth.authStateReady();
  if(!auth.currentUser)await authMod.signInAnonymously(auth);
  uid=auth.currentUser.uid;db=sdk.getDatabase(app);store('pebaRace.firebaseKey',apiKey);
- sdk.onValue(sdk.ref(db,'.info/connected'),snap=>{connected=snap.val()===true});
+ sdk.onValue(sdk.ref(db,'.info/connected'),snap=>{connected=snap.val()===true;offlineSince=connected?0:performance.now()});
 }
 function identity(){let name=el('onlineName').value.trim().slice(0,24);if(!name)throw Error('Informe seu apelido.');store('pebaRace.name',name);return {name,car:Number(el('onlineCar').value)}}
 function showPanel(){el('onlinePanel').style.display='flex';el('onlineSetup').hidden=false;el('onlineRooms').replaceChildren();el('onlinePlayers').replaceChildren();el('onlineStart').hidden=true;el('onlineInvite').hidden=true;status('Crie uma sala ou entre por convite.')}
@@ -55,7 +55,7 @@ async function listRooms(){
 function subscribeLobby(){
  watch('meta',meta=>{
   if(!meta){abortRace('O host encerrou a sala.');return}currentRoomMeta=meta;
-  if(meta.status==='racing'||meta.status==='finished'){if(!N.isHost&&!N.active&&!stopping){let i=meta.roster?.[uid];if(!Number.isInteger(i)){status('Sala cheia. Você não foi incluído na corrida.');return}startGuest(meta,i).catch(e=>abortRace(e.message))}}
+  if(meta.status==='racing'||meta.status==='finished'){if(!N.isHost&&!N.active&&!stopping&&!joinedRace){let i=meta.roster?.[uid];if(!Number.isInteger(i)){status('Sala cheia. Você não foi incluído na corrida.');return}startGuest(meta,i).catch(e=>abortRace(e.message))}}
  });
  watch('requests',req=>{roomData=req||{};renderLobby()});
 }
@@ -72,7 +72,7 @@ async function startHost(){
  let roster=Object.fromEntries(N.drivers.map((p,i)=>[p.uid,i]));
  if(currentRoomMeta.public)await sdk.remove(ref('lobbies/'+roomId));
  await sdk.update(rr('meta'),{status:'racing',roster});
- selected=currentRoomMeta.track;build();N.active=true;N.starting=true;firstFinish=null;ending=false;sequence=0;inputClock=snapshotClock=0;remote.clear();
+ selected=currentRoomMeta.track;build();N.active=true;N.starting=true;joinedRace=true;firstFinish=null;ending=false;sequence=0;inputClock=snapshotClock=0;remote.clear();
  try{start(N.drivers[0].car)}finally{N.starting=false}
  el('onlinePanel').style.display='none';showRaceBadge('ONLINE · HOST');watchInputs();sendSnapshot(false);
 }
@@ -82,8 +82,8 @@ function hostControls(id){if(!N.active||!N.isHost||!id)return null;let data=remo
 function showRaceBadge(t){el('onlineBadge').textContent=t;el('onlineBadge').style.display='block';el('onlineQuit').style.display='block'}
 function hideRaceBadge(){el('onlineBadge').style.display=el('onlineQuit').style.display='none'}
 async function startGuest(meta,i){
- if(N.active)return;N.active=true;N.isHost=false;ending=false;lastSeq=-1;lastSnapshotAt=performance.now();targets=[];selected=meta.track;build();clearControls();audioInit();cars=[];player=null;state='menu';el('onlinePanel').style.display='none';showRaceBadge('ONLINE · CONECTANDO');
- await registerDisconnect(rr('inputs/'+uid));watch('snapshot',v=>acceptSnapshot(v,i));
+ if(N.active||joinedRace)return;joinedRace=true;N.active=true;N.isHost=false;ending=false;lastSeq=-1;lastSnapshotAt=performance.now();targets=[];selected=meta.track;build();clearControls();audioInit();cars=[];player=null;state='menu';el('menu').style.display='none';el('result').style.display='none';el('onlinePanel').style.display='none';showRaceBadge('ONLINE · CONECTANDO');
+ if(meta.status==='racing')await registerDisconnect(rr('inputs/'+uid));watch('snapshot',v=>acceptSnapshot(v,i));
 }
 function pack(){
  return JSON.stringify({v:1,n:++sequence,t:Math.round(time*1000)/1000,c:count,done:ending,
@@ -91,9 +91,9 @@ function pack(){
  oil,pickups,shots:shots.map(s=>[s.x,s.y,s.a,s.type]),mines:mines.map(m=>[m.x,m.y]),fx:fx.slice(-60).map(p=>[p.x,p.y,p.t])})
 }
 async function sendSnapshot(final){
- if(sending&&!final||!roomId||!connected)return;
+ if(sending&&!final||!roomId)return;if(!connected){if(final)throw Error('Host desconectado antes de concluir a corrida.');return;}
  let epoch=roomEpoch,p=rr('snapshot'),payload=pack();if(payload.length>48000){abortRace('Estado da corrida excedeu o limite.');return}
- sending=true;try{await sdk.set(p,payload)}catch(e){if(epoch===roomEpoch&&!stopping)abortRace('Falha na sincronização: '+e.message)}finally{if(epoch===roomEpoch)sending=false}
+ sending=true;try{await sdk.set(p,payload)}catch(e){if(final)throw e;if(epoch===roomEpoch&&!stopping)abortRace('Falha na sincronização: '+e.message)}finally{if(epoch===roomEpoch)sending=false}
 }
 function acceptSnapshot(raw,i){
  if(!raw||N.isHost||!N.active)return;let p;try{p=JSON.parse(raw)}catch(_){return}
@@ -109,6 +109,7 @@ async function sendInput(){
 }
 function tick(dt){
  if(!N.active)return;
+ if(N.isHost&&offlineSince&&performance.now()-offlineSince>5000){abortRace('Conexão do host interrompida.');return}
  if(N.isHost){
   if(state!=='race'||ending)return;
   let humans=cars.filter(c=>c.onlineUid);let any=humans.some(c=>c.place||!c.lives);if(any&&firstFinish===null)firstFinish=time;
@@ -128,11 +129,10 @@ function onlineResults(){
  let table=el('table');table.replaceChildren();let head=document.createElement('tr');for(let t of ['POS','PILOTO','VOLTAS','TEMPO']){let th=document.createElement('th');th.textContent=t;head.append(th)}table.append(head);order().forEach((c,i)=>{let tr=document.createElement('tr');for(let t of [(i+1)+'º',c.name+(c===player?' (VOCÊ)':''),cl(Math.floor(c.progress/length),0,3)+'/3',formatRaceTime(c.finishTime??null)]){let td=document.createElement('td');td.textContent=t;tr.append(td)}table.append(tr)})
 }
 async function leave(show=true){
- stopping=true;roomEpoch++;let old=roomId,host=N.isHost;N.active=false;N.isHost=false;N.starting=false;roomId='';currentRoomMeta=null;roomData=null;cleanupWatch();clearControls();hideRaceBadge();writing=sending=false;
- if(db&&old){try{if(host){await sdk.remove(ref('lobbies/'+old));await sdk.remove(ref('rooms/'+old))}else{await sdk.remove(ref('rooms/'+old+'/inputs/'+uid)).catch(()=>{});await sdk.remove(ref('rooms/'+old+'/requests/'+uid)).catch(()=>{})}}catch(_){}}
- for(let d of disconnects.splice(0))try{await d.cancel()}catch(_){}stopping=false;if(show){onlineResultMenu();showPanel()}
+ if(stopping)return;stopping=true;roomEpoch++;let old=roomId,host=N.isHost;N.active=false;N.isHost=false;N.starting=false;joinedRace=false;roomId='';currentRoomMeta=null;roomData=null;cleanupWatch();clearControls();hideRaceBadge();writing=sending=false;
+ const registrations=disconnects.splice(0);if(db&&old&&connected){try{await Promise.race([(async()=>{if(host){await sdk.remove(ref('lobbies/'+old)).catch(()=>{});await sdk.remove(ref('rooms/'+old))}else{await sdk.remove(ref('rooms/'+old+'/inputs/'+uid)).catch(()=>{});await sdk.remove(ref('rooms/'+old+'/requests/'+uid)).catch(()=>{})}for(let d of registrations)await d.cancel().catch(()=>{})})(),new Promise(resolve=>setTimeout(resolve,1800))])}catch(_){}}stopping=false;if(show){onlineResultMenu();showPanel()}
 }
-function abortRace(msg){if(stopping)return;leave(true).then(()=>status(msg))}
+function abortRace(msg){if(stopping)return;N.active=false;state='menu';clearControls();leave(true).then(()=>status(msg))}
 menu=function(){if(roomId)leave(false);hideRaceBadge();return onlineResultMenu()};
 el('onlineName').value=read('pebaRace.name');el('onlineApiKey').value=read('pebaRace.firebaseKey');
 el('onlineOpen').onclick=()=>{showPanel();let invited=new URL(location.href).searchParams.get('room');if(invited)el('onlineCode').value=invited};
