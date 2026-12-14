@@ -414,7 +414,7 @@
           "inputs": {
             "$uid": {
               ".write": "auth != null && auth.uid === $uid && root.child('pebaRaceV1/rooms').child($id).child('meta').child('roster').child(auth.uid).exists() && root.child('pebaRaceV1/rooms').child($id).child('meta').child('expiresAt').val() > now && root.child('pebaRaceV1/rooms').child($id).child('meta').child('status').val() === 'racing'",
-              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 511 && newData.val() % 1 === 0"
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1023 && newData.val() % 1 === 0"
             }
           },
           "snapshot": {
