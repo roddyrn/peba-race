@@ -103,9 +103,9 @@ jobs:
           @media(max-height:340px){#pr-edition-options button{min-height:72px;padding:6px}#pr-edition-picker p{margin:4px 0 8px}#pr-edition-picker footer{margin-top:6px}}
           </style>
           <div id="pr-edition-picker" hidden role="dialog" aria-modal="true" aria-label="Escolher edição do Peba Race"><section><h1>PEBA RACE</h1><p>ESCOLHA A EDIÇÃO</p><div id="pr-edition-options"><button id="pr-choose-canvas" type="button">CANVAS 2D<small>__CANVAS_LABEL__</small></button><button id="pr-choose-godot" type="button">GODOT 3D<small>Nova engine · visão superior</small></button></div><footer>Mesmo aplicativo · carreiras independentes · __VERSION__</footer></section></div>
-          <div id="pr-godot-shell" hidden><div id="pr-godot-toolbar"><button id="pr-godot-back" type="button">‹ TROCAR EDIÇÃO</button><span>PEBA RACE / GODOT</span></div></div>
+          <div id="pr-godot-shell" hidden><div id="pr-godot-toolbar"><button id="pr-godot-back" type="button">‹ TROCAR EDIÇÃO</button><span>PEBA RACE / GODOT</span><button id="pr-godot-refresh" type="button">ATUALIZAR</button></div></div>
           <script>
-          (()=>{const picker=document.getElementById('pr-edition-picker'),shell=document.getElementById('pr-godot-shell');let frame=null;const home=document.getElementById('homeActions');const back=document.createElement('button');back.id='pr-edition-return';back.type='button';back.textContent='TROCAR EDIÇÃO';home.appendChild(back);function showPicker(){if(frame){frame.remove();frame=null}shell.hidden=true;picker.hidden=false;document.getElementById('pr-choose-canvas').focus({preventScroll:true})}back.onclick=showPicker;document.getElementById('pr-choose-canvas').onclick=()=>{picker.hidden=true};document.getElementById('pr-choose-godot').onclick=()=>{picker.hidden=true;shell.hidden=false;frame=document.createElement('iframe');frame.id='pr-godot-frame';frame.title='Peba Race Godot';frame.setAttribute('allow','fullscreen; autoplay; gamepad');frame.setAttribute('allowfullscreen','');frame.src=new URL('__GODOT_PATH__?build=__VERSION__',location.href).href;shell.appendChild(frame)};document.getElementById('pr-godot-back').onclick=()=>{if(confirm('Voltar ao seletor? Uma corrida Godot em andamento será encerrada.'))showPicker()};if(!new URL(location.href).searchParams.has('room'))showPicker()})();
+          (()=>{const picker=document.getElementById('pr-edition-picker'),shell=document.getElementById('pr-godot-shell');let frame=null;const home=document.getElementById('homeActions');const back=document.createElement('button');back.id='pr-edition-return';back.type='button';back.textContent='TROCAR EDIÇÃO';home.appendChild(back);function showPicker(){if(frame){frame.remove();frame=null}shell.hidden=true;picker.hidden=false;document.getElementById('pr-choose-canvas').focus({preventScroll:true})}back.onclick=showPicker;document.getElementById('pr-choose-canvas').onclick=()=>{picker.hidden=true};document.getElementById('pr-choose-godot').onclick=()=>{picker.hidden=true;shell.hidden=false;frame=document.createElement('iframe');frame.id='pr-godot-frame';frame.title='Peba Race Godot';frame.setAttribute('allow','fullscreen; autoplay; gamepad');frame.setAttribute('allowfullscreen','');shell.appendChild(frame);const target=frame;const base=new URL('__GODOT_PATH__',location.href);const manifest=new URL('release.json',base);manifest.searchParams.set('refresh',Date.now());target.src='about:blank';fetch(manifest,{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('release '+r.status);return r.json()}).then(data=>{if(frame!==target)return;if(!/^peba-[a-f0-9]{12}\.html$/.test(data.entry))throw Error('Invalid Godot entry');target.src=new URL(data.entry,base).href;document.querySelector('#pr-godot-toolbar span').textContent='PEBA RACE / GODOT '+data.version+' · '+data.build}).catch(()=>{if(frame!==target)return;const fallback=new URL('index.html',base);fallback.searchParams.set('refresh',Date.now());target.src=fallback.href})};document.getElementById('pr-godot-back').onclick=()=>{if(confirm('Voltar ao seletor? Uma corrida Godot em andamento será encerrada.'))showPicker()};document.getElementById('pr-godot-refresh').onclick=()=>{if(confirm('Atualizar a Godot? A corrida em andamento será encerrada.')){showPicker();document.getElementById('pr-choose-godot').click()}};if(!new URL(location.href).searchParams.has('room'))showPicker()})();
           </script>"""
           for folder,online in [(dist,False),(dist/'beta',True)]:
               label=('ONLINE WEBRTC' if online else 'INDIVIDUAL')+' · v'+release+' · '+version
@@ -151,10 +151,23 @@ jobs:
           godot --headless --path godot --editor --import --quit
           godot --headless --path godot --check-only --script res://race.gd
           godot --headless --path godot --quit-after 3
-          godot --headless --path godot --export-release Web "$PWD/dist/godot/index.html"
-          test -s dist/godot/index.html
-          test -s dist/godot/index.wasm
-          test -s dist/godot/index.pck
+          build="${GITHUB_SHA:0:12}"
+          entry="peba-$build"
+          godot --headless --path godot --export-release Web "$PWD/dist/godot/$entry.html"
+          test -s "dist/godot/$entry.html"
+          test -s "dist/godot/$entry.wasm"
+          test -s "dist/godot/$entry.pck"
+          cp "dist/godot/$entry.html" dist/godot/index.html
+          python3 <<'PY'
+          import json, os, pathlib, re
+          build=os.environ['GITHUB_SHA'][:12]
+          version=re.search(r'const VERSION\s*=\s*"([^"]+)"',pathlib.Path('godot/race.gd').read_text()).group(1)
+          folder=pathlib.Path('dist/godot')
+          entry=f'peba-{build}.html'
+          assert (folder/entry).is_file()
+          (folder/'release.json').write_text(json.dumps({'build':build,'version':version,'entry':entry}),encoding='utf-8')
+          print('Godot release:',version,entry)
+          PY
           du -h dist/godot/*
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
