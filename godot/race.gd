@@ -1,6 +1,6 @@
 extends Node3D
 
-const VERSION = "0.2.0"
+const VERSION = "0.2.1"
 const NAMES = ["VESPER", "BULWARK", "MISTRAL"]
 const COLORS = [Color("#c53d35"), Color("#3b70b6"), Color("#27896b")]
 const SPEEDS = [32.0, 26.0, 29.0]
@@ -45,6 +45,14 @@ var showroom: Node3D
 var camera: Camera3D
 var hud: Label
 var menu: VBoxContainer
+var home_panel: PanelContainer
+var garage_panel: PanelContainer
+var home_info: Label
+var car_stats: Label
+var car_buttons: Array[Button] = []
+var showroom_page = "home"
+var reset_dialog: ConfirmationDialog
+var graphics_high = true
 var control_layer: Control
 var stick: Control
 var knob: Panel
@@ -123,7 +131,7 @@ func _ready() -> void:
 	camera.current = true
 	build_course()
 	build_ui()
-	show_garage()
+	show_home()
 
 func course_for_track() -> Array:
 	if track_id==0:
@@ -326,50 +334,123 @@ func build_ui() -> void:
 	race_status.add_theme_color_override("font_outline_color",Color.BLACK)
 	race_status.add_theme_constant_override("outline_size",4)
 	root.add_child(race_status)
-	menu = VBoxContainer.new()
-	menu.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
-	menu.position = Vector2(24,30)
-	menu.custom_minimum_size = Vector2(345,0)
-	root.add_child(menu)
-	var title = Label.new()
-	title.text = "PEBA RACE / GODOT"
-	title.add_theme_font_size_override("font_size",26)
-	menu.add_child(title)
+	root.theme = racing_theme()
+	home_panel=PanelContainer.new()
+	home_panel.position=Vector2(22,22)
+	home_panel.size=Vector2(390,496)
+	home_panel.add_theme_stylebox_override("panel",ui_panel(Color("#101c2bee"),Color("#42566a"),14))
+	root.add_child(home_panel)
+	var home=VBoxContainer.new()
+	home.add_theme_constant_override("separation",9)
+	home_panel.add_child(home)
+	var brand=Label.new()
+	brand.text="PEBA RACE"
+	brand.add_theme_font_size_override("font_size",40)
+	brand.add_theme_color_override("font_color",Color("#f3f5f7"))
+	home.add_child(brand)
+	var edition=Label.new()
+	edition.text="GODOT EDITION   /   PEBA CUP"
+	edition.add_theme_font_size_override("font_size",15)
+	edition.add_theme_color_override("font_color",Color("#ff9e4f"))
+	home.add_child(edition)
+	home_info=Label.new()
+	home_info.add_theme_font_size_override("font_size",16)
+	home.add_child(home_info)
+	var intro=Label.new()
+	intro.text="OITO CIRCUITOS · SEIS PILOTOS\nCORRIDAS DE COMBATE"
+	intro.add_theme_color_override("font_color",Color("#91a8ba"))
+	home.add_child(intro)
+	var play=menu_button("INICIAR CAMPEONATO",true)
+	play.pressed.connect(show_garage)
+	home.add_child(play)
+	var garage=menu_button("GARAGEM & OFICINA")
+	garage.pressed.connect(show_garage)
+	home.add_child(garage)
+	var settings=menu_button("GRÁFICOS: ALTO")
+	settings.pressed.connect(func():
+		graphics_high=not graphics_high
+		sun_light.shadow_enabled=graphics_high
+		settings.text="GRÁFICOS: ALTO" if graphics_high else "GRÁFICOS: LEVE")
+	home.add_child(settings)
+	var reset=menu_button("NOVO CAMPEONATO")
+	reset.pressed.connect(func(): reset_dialog.popup_centered())
+	home.add_child(reset)
+	var foot=Label.new()
+	foot.text="VERSÃO "+VERSION+"   /   GODOT 4"
+	foot.add_theme_color_override("font_color",Color("#778fa3"))
+	home.add_child(foot)
+	reset_dialog=ConfirmationDialog.new()
+	reset_dialog.title="Novo campeonato"
+	reset_dialog.dialog_text="Zerar a classificação e as etapas? Carros, dinheiro e upgrades serão mantidos."
+	reset_dialog.confirmed.connect(reset_cup)
+	root.add_child(reset_dialog)
+	garage_panel=PanelContainer.new()
+	garage_panel.position=Vector2(22,16)
+	garage_panel.size=Vector2(414,508)
+	garage_panel.add_theme_stylebox_override("panel",ui_panel(Color("#101c2bf5"),Color("#42566a"),12))
+	root.add_child(garage_panel)
+	var scroll=ScrollContainer.new()
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	garage_panel.add_child(scroll)
+	menu=VBoxContainer.new()
+	menu.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	menu.add_theme_constant_override("separation",5)
+	scroll.add_child(menu)
+	var heading=HBoxContainer.new()
+	menu.add_child(heading)
+	var title=Label.new()
+	title.text="GARAGEM"
+	title.add_theme_font_size_override("font_size",27)
+	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	heading.add_child(title)
+	var home_back=menu_button("VOLTAR")
+	home_back.pressed.connect(show_home)
+	heading.add_child(home_back)
+	var cars_row=HBoxContainer.new()
+	menu.add_child(cars_row)
 	for i in range(3):
-		var b = Button.new()
-		b.text = NAMES[i]+"  ·  "+str(int(SPEEDS[i]*3.6))+" km/h"
-		b.pressed.connect(select_car.bind(i))
-		menu.add_child(b)
+		var button=menu_button(NAMES[i])
+		button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		button.pressed.connect(select_car.bind(i))
+		cars_row.add_child(button)
+		car_buttons.append(button)
+	garage_info=Label.new()
+	garage_info.add_theme_font_size_override("font_size",15)
+	menu.add_child(garage_info)
+	car_stats=Label.new()
+	car_stats.add_theme_font_size_override("font_size",14)
+	car_stats.add_theme_color_override("font_color",Color("#b3c6d6"))
+	menu.add_child(car_stats)
+	buy_button=menu_button("COMPRAR",true)
+	buy_button.pressed.connect(buy_or_repair)
+	menu.add_child(buy_button)
+	var section=Label.new()
+	section.text="OFICINA  /  MELHORIAS PERMANENTES"
+	section.add_theme_color_override("font_color",Color("#ffa45f"))
+	menu.add_child(section)
+	var upgrades=GridContainer.new()
+	upgrades.columns=2
+	upgrades.add_theme_constant_override("h_separation",5)
+	menu.add_child(upgrades)
+	for i in range(6):
+		var button=menu_button("")
+		button.add_theme_font_size_override("font_size",13)
+		button.custom_minimum_size.y=30
+		button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		button.pressed.connect(buy_upgrade.bind(i))
+		upgrades.add_child(button)
+		upgrade_buttons.append(button)
 	stage_select=OptionButton.new()
+	stage_select.custom_minimum_size.y=32
 	for i in range(TRACK_NAMES.size()):
 		stage_select.add_item(TRACK_NAMES[i],i)
 	stage_select.item_selected.connect(func(i): track_id=i)
 	menu.add_child(stage_select)
-	garage_info=Label.new()
-	garage_info.add_theme_font_size_override("font_size",14)
-	menu.add_child(garage_info)
-	buy_button=Button.new()
-	buy_button.pressed.connect(buy_or_repair)
-	menu.add_child(buy_button)
-	var upgrades=GridContainer.new()
-	upgrades.columns=2
-	menu.add_child(upgrades)
-	for i in range(6):
-		var button=Button.new()
-		button.pressed.connect(buy_upgrade.bind(i))
-		upgrades.add_child(button)
-		upgrade_buttons.append(button)
-	race_button = Button.new()
-	race_button.text = "INICIAR CORRIDA"
+	race_button=menu_button("INICIAR CORRIDA",true)
 	race_button.pressed.connect(start_race)
 	menu.add_child(race_button)
-	var reset=Button.new()
-	reset.text="NOVO CAMPEONATO"
-	reset.pressed.connect(reset_cup)
-	menu.add_child(reset)
-	var note = Label.new()
-	note.text = "Protótipo "+VERSION+"\nVisão superior · 3 voltas"
-	menu.add_child(note)
+	home_panel.hide()
+	garage_panel.hide()
 	control_layer = Control.new()
 	control_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	control_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -429,10 +510,19 @@ func select_car(id: int) -> void:
 	if is_instance_valid(preview):
 		preview.queue_free()
 	preview = car_model(id,showroom,false)
-	preview.position = Vector3(4,0.6,0)
+	preview.position = Vector3(4,0.58,0)
+	preview.scale=Vector3.ONE*1.45
+	refresh_garage()
+
+func show_home() -> void:
+	show_garage()
+	showroom_page="home"
+	home_panel.show()
+	garage_panel.hide()
 	refresh_garage()
 
 func show_garage() -> void:
+	showroom_page="garage"
 	racing = false
 	result_panel.hide()
 	race_status.text=""
@@ -449,17 +539,19 @@ func show_garage() -> void:
 		showroom.queue_free()
 	showroom = Node3D.new()
 	add_child(showroom)
-	box(showroom,Vector3(0,-0.3,0),Vector3(26,0.6,18),mat(Color("#263139"),0.4,0.3))
-	cylinder(showroom,Vector3(4,0.2,0),3.1,0.4,mat(Color("#5b6873"),0.26,0.7))
-	cylinder(showroom,Vector3(4,0.46,0),2.9,0.12,mat(Color("#303b43"),0.45,0.4))
+	build_showroom()
+	world_env.ambient_light_energy=0.8
+	sun_light.light_energy=0.95
 	preview = null
 	select_car(selected)
-	camera.size = 15
-	camera.position = Vector3(0,14,8)
-	camera.look_at(Vector3.ZERO,Vector3.UP)
-	menu.visible = true
+	camera.size = 11.8
+	camera.position = Vector3(0,10,8)
+	camera.look_at(Vector3(0,0,0),Vector3.UP)
+	home_panel.hide()
+	garage_panel.show()
+	menu.visible=true
 	control_layer.visible = false
-	hud.text = "GODOT "+VERSION
+	hud.text = ""
 
 func start_race() -> void:
 	if not career.owned[selected]:
@@ -470,7 +562,8 @@ func start_race() -> void:
 		showroom.queue_free()
 	preview = null
 	world.visible = true
-	menu.visible = false
+	home_panel.hide()
+	garage_panel.hide()
 	control_layer.visible = true
 	clock = 0
 	countdown = 3
@@ -638,7 +731,11 @@ func refresh_garage() -> void:
 	if not is_instance_valid(garage_info):
 		return
 	var u: Array=career.upgrades[selected]
-	garage_info.text="$%d  |  ETAPAS %d/8  |  PTS %d\n%s · %d km/h · HP %d\nMOTOR %d/5  |  INTEGRIDADE %d%%" % [career.money,career.stages.size(),career.scores[0],NAMES[selected],int(SPEEDS[selected]*3.6*(1+0.065*float(u[0]))),int(HP[selected]*(1+0.12*float(u[1]))),u[0],int(float(career.integrity[selected])*100)]
+	home_info.text="SALDO $%d   |   %d PTS\nCAMPEONATO %d/8 ETAPAS" % [career.money,career.scores[0],career.stages.size()]
+	garage_info.text="%s  /  %s   ·   $%d" % [NAMES[selected],"ADQUIRIDO" if career.owned[selected] else "DISPONÍVEL",career.money]
+	car_stats.text="VELOCIDADE %d km/h  ·  HP %d\nACELERAÇÃO %d  ·  DIREÇÃO %.2f\nTIROS %d  ·  MÍSSEIS %d  ·  MINAS %d\nINTEGRIDADE %d%%" % [int(SPEEDS[selected]*3.6*(1+0.065*float(u[0]))),int(HP[selected]*(1+0.12*float(u[1]))),int(ACCELS[selected]*(1+0.09*float(u[0]))),TURNS[selected]*(1+0.045*float(u[2])),GUN[selected],MISSILES[selected],MINES[selected],int(float(career.integrity[selected])*100)]
+	for i in range(car_buttons.size()):
+		car_buttons[i].add_theme_color_override("font_color",Color("#ffab62") if i==selected else Color("#e0eaf2"))
 	var price: int=repair_cost() if career.owned[selected] else PRICES[selected]
 	buy_button.text=("REPARAR" if career.owned[selected] else "COMPRAR")+" $"+str(price)
 	buy_button.disabled=price==0 or career.money<price
@@ -845,3 +942,86 @@ func finish_race() -> void:
 	result_text.text=summary
 	result_panel.show()
 	hud.text="RESULTADO"
+
+func ui_panel(bg: Color,edge: Color,radius: int) -> StyleBoxFlat:
+	var style=round_style(bg,radius)
+	style.set_border_width_all(1)
+	style.border_color=edge
+	style.content_margin_left=12
+	style.content_margin_right=12
+	style.content_margin_top=10
+	style.content_margin_bottom=10
+	return style
+
+func racing_theme() -> Theme:
+	var t=Theme.new()
+	t.default_font_size=15
+	t.set_color("font_color","Label",Color("#e3ebf2"))
+	t.set_color("font_color","Button",Color("#e8f0f5"))
+	t.set_color("font_disabled_color","Button",Color("#778695"))
+	t.set_stylebox("normal","Button",ui_panel(Color("#213346"),Color("#52677c"),6))
+	t.set_stylebox("hover","Button",ui_panel(Color("#30475b"),Color("#ff9c4f"),6))
+	t.set_stylebox("pressed","Button",ui_panel(Color("#354b60"),Color("#ffab62"),6))
+	t.set_stylebox("disabled","Button",ui_panel(Color("#172330"),Color("#303e4d"),6))
+	t.set_stylebox("panel","PanelContainer",ui_panel(Color("#101b29f5"),Color("#52677c"),10))
+	return t
+
+func menu_button(label_: String,primary: bool=false) -> Button:
+	var button=Button.new()
+	button.text=label_
+	button.custom_minimum_size.y=36
+	if primary:
+		button.add_theme_stylebox_override("normal",ui_panel(Color("#ad4c1e"),Color("#ffac62"),7))
+		button.add_theme_stylebox_override("hover",ui_panel(Color("#d06122"),Color("#ffc38e"),7))
+		button.add_theme_stylebox_override("pressed",ui_panel(Color("#8f3815"),Color("#ffb478"),7))
+	return button
+
+func build_showroom() -> void:
+	var floor_mat=mat(Color("#263746"),0.55,0.3)
+	var steel=mat(Color("#465b6c"),0.36,0.65)
+	var black=mat(Color("#131f2a"),0.65,0.2)
+	var accent=mat(Color("#ff9038"),0.5,0.2).duplicate() as StandardMaterial3D
+	accent.emission_enabled=true
+	accent.emission=Color("#ff6e24")
+	accent.emission_energy_multiplier=1.6
+	box(showroom,Vector3(0,-0.3,0),Vector3(28,0.5,22),floor_mat)
+	for i in range(-7,8):
+		box(showroom,Vector3(i*2,-0.035,0),Vector3(0.025,0.025,22),black)
+	for i in range(-5,6):
+		box(showroom,Vector3(0,-0.03,i*2),Vector3(28,0.025,0.025),black)
+	var disc=CylinderMesh.new()
+	disc.top_radius=3.1
+	disc.bottom_radius=3.25
+	disc.height=0.44
+	disc.radial_segments=64
+	mesh_at(showroom,disc,Vector3(4,0.2,0),steel)
+	var ring=CylinderMesh.new()
+	ring.top_radius=3.06
+	ring.bottom_radius=3.06
+	ring.height=0.08
+	ring.radial_segments=64
+	mesh_at(showroom,ring,Vector3(4,0.45,0),accent)
+	var deck=CylinderMesh.new()
+	deck.top_radius=2.94
+	deck.bottom_radius=2.94
+	deck.height=0.13
+	deck.radial_segments=64
+	mesh_at(showroom,deck,Vector3(4,0.51,0),black)
+	for i in range(12):
+		var a=float(i)*TAU/12
+		var piece=box(showroom,Vector3(4+sin(a)*2.65,0.585,cos(a)*2.65),Vector3(0.12,0.025,0.28),steel)
+		piece.rotation.y=a
+	for x in [-2.0,9.0]:
+		box(showroom,Vector3(x,0.02,0),Vector3(0.10,0.025,16),accent)
+	for i in range(4):
+		box(showroom,Vector3(1.8+i*2.0,1.4,-5.4),Vector3(1.75,2.8,0.35),black)
+		box(showroom,Vector3(1.8+i*2.0,2.35,-5.15),Vector3(1.35,0.07,0.11),accent)
+	for i in range(4):
+		var tire=cylinder(showroom,Vector3(9.0,0.18+0.32*i,3.0),0.55,0.3,black)
+		tire.rotation.y=0.2*i
+	var fill=OmniLight3D.new()
+	fill.position=Vector3(4,4.5,1)
+	fill.light_color=Color("#b9daff")
+	fill.light_energy=1.2
+	fill.omni_range=12
+	showroom.add_child(fill)
