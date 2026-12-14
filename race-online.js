@@ -31,18 +31,18 @@ async function init(){
  sdk.onValue(sdk.ref(db,'.info/connected'),snap=>{connected=snap.val()===true;offlineSince=connected?0:performance.now()});sdk.onValue(sdk.ref(db,'.info/serverTimeOffset'),snap=>{serverOffset=Number(snap.val())||0;clockKnown=true});
 }
 function identity(){let name=el('onlineName').value.trim().slice(0,24);if(!name)throw Error('Informe seu apelido.');store('pebaRace.name',name);return {name,car:Number(el('onlineCar').value)}}
-function showPanel(){el('onlinePanel').style.display='flex';el('onlineSetup').hidden=false;el('onlineRooms').replaceChildren();el('onlinePlayers').replaceChildren();el('onlineStart').hidden=true;el('onlineInvite').hidden=true;status('Crie uma sala ou entre por convite.')}
-function showLobby(){el('onlineSetup').hidden=true;el('onlineRooms').replaceChildren();el('onlineInvite').hidden=false;el('onlineStart').hidden=!N.isHost;status('Sala '+roomId+'\nAguardando o host.')}
+function showPanel(){diagTest.hidden=true;el('onlinePanel').style.display='flex';el('onlineSetup').hidden=false;el('onlineRooms').replaceChildren();el('onlinePlayers').replaceChildren();el('onlineStart').hidden=true;el('onlineInvite').hidden=true;status('Crie uma sala ou entre por convite.')}
+function showLobby(){diagTest.hidden=false;diagExport.hidden=false;el('onlineSetup').hidden=true;el('onlineRooms').replaceChildren();el('onlineInvite').hidden=false;el('onlineStart').hidden=!N.isHost;status('Sala '+roomId+'\nAguardando o host.')}
 function parseCode(v){let input=v.trim();try{input=new URL(input).searchParams.get('room')||input}catch(_){}if(!/^[0-9a-f-]{36}$/i.test(input))throw Error('Código de sala inválido.');return input.toLowerCase()}
 async function registerDisconnect(r){let d=sdk.onDisconnect(r);await d.remove();disconnects.push(d)}
 async function create(){
  const who=identity();await init();if(roomId)await leave(false);
- roomId=crypto.randomUUID();roomEpoch++;N.isHost=true;
+ roomId=crypto.randomUUID();roomEpoch++;diagLog=[];diagStarted=Date.now();N.isHost=true;
  let meta={host:uid,name:who.name,status:'lobby',track:Number(el('onlineTrack').value),public:el('onlinePublic').checked,expiresAt:Date.now()+30*60*1000};
  try{await sdk.set(rr('meta'),meta);if(meta.public){await sdk.set(ref('lobbies/'+roomId),{name:who.name,track:meta.track,expiresAt:meta.expiresAt});await registerDisconnect(ref('lobbies/'+roomId))}await registerDisconnect(rr());await sdk.set(rr('requests/'+uid),{...who,at:sdk.serverTimestamp()});showLobby();subscribeLobby()}catch(e){await leave(false);throw e}
 }
 async function join(v){
- const who=identity();await init();if(roomId)await leave(false);roomId=parseCode(v);roomEpoch++;
+ const who=identity();await init();if(roomId)await leave(false);roomId=parseCode(v);roomEpoch++;diagLog=[];diagStarted=Date.now();
  try{let meta=(await sdk.get(rr('meta'))).val();if(!meta||meta.expiresAt<=Date.now())throw Error('Sala inexistente ou expirada.');N.isHost=meta.host===uid;
  if(meta.status!=='lobby'&&!Object.prototype.hasOwnProperty.call(meta.roster||{},uid))throw Error('A corrida já começou ou a sala está cheia.');
  if(meta.status==='lobby'){await sdk.set(rr('requests/'+uid),{...who,at:sdk.serverTimestamp()});await registerDisconnect(rr('requests/'+uid))}
@@ -55,19 +55,20 @@ async function listRooms(){
 }
 function subscribeLobby(){
  watch('meta',meta=>{
-  if(!meta){abortRace('O host encerrou a sala.');return}currentRoomMeta=meta;
+  if(!meta){abortRace('O host encerrou a sala.');return}currentRoomMeta=meta;if(meta.status==='lobby'){if(!N.isHost&&!guestWatchStarted)setupGuestRTC();renderLobby();}
   if(meta.status==='racing'||meta.status==='finished'){if(!N.isHost&&!N.active&&!stopping&&!joinedRace){let i=meta.roster?.[uid];if(!Number.isInteger(i)){status('Sala cheia. Você não foi incluído na corrida.');return}startGuest(meta,i).catch(e=>abortRace(e.message))}}
  });
- watch('requests',req=>{roomData=req||{};renderLobby()});
+ watch('requests',req=>{roomData=req||{};renderLobby();if(N.isHost&&currentRoomMeta?.status==='lobby')schedulePrepare()});
 }
+function orderedDrivers(req){return Object.entries(req||{}).sort((a,b)=>a[0]===uid&&N.isHost?-1:b[0]===uid&&N.isHost?1:a[0]===currentRoomMeta?.host?-1:b[0]===currentRoomMeta?.host?1:(a[1].at||0)-(b[1].at||0)||a[0].localeCompare(b[0])).slice(0,6)}
 function renderLobby(){
  if(!roomId)return;let box=el('onlinePlayers');box.replaceChildren();let ordered=Object.entries(roomData||{}).sort((a,b)=>a[0]===currentRoomMeta?.host?-1:b[0]===currentRoomMeta?.host?1:(a[1].at||0)-(b[1].at||0)||a[0].localeCompare(b[0]));
- for(let [i,[id,p]] of ordered.entries()){let line=document.createElement('div');line.textContent=(i<6?'● ':'○ ')+p.name+' — '+(defs[p.car]?.name||'VESPER')+(id===currentRoomMeta?.host?' · HOST':i>=6?' · FILA':'');box.append(line)}
+ for(let [i,[id,p]] of ordered.entries()){let line=document.createElement('div');line.textContent=(i<6?'● ':'○ ')+p.name+' — '+(defs[p.car]?.name||'VESPER')+(id===currentRoomMeta?.host?' · HOST':i>=6?' · FILA':'');if(id!==currentRoomMeta?.host&&i<6){let p=N.isHost?peers.get(id):id===uid?rtcGuest:null;let tag=p?rtcReady(p)?'P2P '+(p.rtt?Math.round(p.rtt)+' ms':'conectado'):p.error?'FB · '+p.error:'WebRTC · '+p.pc.iceConnectionState: 'Aguardando teste';let small=document.createElement('small');small.style.display='block';small.textContent=tag;line.append(small)}box.append(line)}
  for(let i=Math.min(ordered.length,6);i<6;i++){let line=document.createElement('div');line.textContent='BOT '+(i+1)+' · automático';box.append(line)}
 }
 async function startHost(){
  if(!N.isHost||!roomId||currentRoomMeta?.status!=='lobby')throw Error('Somente o host pode iniciar a corrida.');
- let req=(await sdk.get(rr('requests'))).val()||{};if(!req[uid])throw Error('Host sem inscrição.');
+ let req=(await sdk.get(rr('requests'))).val()||{};if(!req[uid])throw Error('Host sem inscrição.');await preparePeers(req);let pending=orderedDrivers(req).filter(([id])=>id!==uid&&!rtcReady(peers.get(id)));if(pending.length&&!confirm(pending.length+' convidado(s) sem P2P. O Firebase pode apresentar atraso. Iniciar mesmo assim?')){status('Teste novamente as conexões antes da largada.');return}
  let others=Object.entries(req).filter(([id])=>id!==uid).sort((a,b)=>(a[1].at||0)-(b[1].at||0)||a[0].localeCompare(b[0])).slice(0,5);
  N.drivers=[[uid,req[uid]],...others].map(([id,p])=>({uid:id,name:String(p.name).slice(0,24),car:cl(Number(p.car)||0,0,2)}));
  let roster=Object.fromEntries(N.drivers.map((p,i)=>[p.uid,i]));
@@ -75,27 +76,38 @@ async function startHost(){
  await sdk.update(rr('meta'),{status:'racing',roster});
  selected=currentRoomMeta.track;build();N.active=true;N.starting=true;joinedRace=true;firstFinish=null;ending=false;sequence=0;inputClock=snapshotClock=0;remote.clear();resetNetStats();
  try{start(N.drivers[0].car)}finally{N.starting=false}
- el('onlinePanel').style.display='none';showRaceBadge('ONLINE · HOST');watchInputs();for(const p of N.drivers.slice(1))setupHostRTC(p.uid).catch(e=>console.warn('RTC fallback',e));sendSnapshot(false);
+ el('onlinePanel').style.display='none';showRaceBadge('ONLINE · HOST');watchInputs();for(const p of N.drivers.slice(1))if(!peers.has(p.uid))setupHostRTC(p.uid).catch(e=>logRTC('host.setup.error',{error:e.code||e.name}));sendSnapshot(false);
 }
 const remote=new Map(), peers=new Map();let rtcGuest=null,rtcRtt=0,rtcLastPing=0,rtcLastInput=-1,rtcInputAt=0,rtcSnapshotAt=0,rtcInputSeq=0,rtcFallbackAt=0;
+let guestWatchStarted=false,prepareTimer=0,prepareChain=Promise.resolve(),diagLog=[],diagLast=0,diagRoom='',diagStarted=Date.now();
+const diagTest=document.createElement('button'),diagExport=document.createElement('button');diagTest.textContent='TESTAR CONEXÕES';diagExport.textContent='EXPORTAR DIAGNÓSTICO';diagTest.hidden=true;diagExport.hidden=true;el('onlineBack').before(diagTest,diagExport);
+function logRTC(event,detail={}){diagLog.push({at:new Date().toISOString(),event,...detail});if(diagLog.length>500)diagLog.shift()}
+function peerSummary(p){return {connection:p.pc.connectionState,ice:p.pc.iceConnectionState,gathering:p.pc.iceGatheringState,signaling:p.pc.signalingState,fast:p.fast?.readyState||'ausente',reliable:p.reliable?.readyState||'ausente',rtt:p.rtt||null,error:p.error||null,localCandidates:p.localTypes||{},remoteCandidates:p.remoteTypes||{}}}
+function exportDiagnostic(){let report={version:document.getElementById('pr-version')?.textContent||'dev',started:new Date(diagStarted).toISOString(),role:N.isHost?'host':'guest',firebaseConnected:connected,webRTC:!!window.RTCPeerConnection,secureContext:isSecureContext,platform:navigator.userAgent,peers:[...peers.values(),rtcGuest].filter(Boolean).map(peerSummary),events:diagLog};let url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));let a=document.createElement('a');a.href=url;a.download='peba-race-conectividade-'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),3000)}
+diagExport.onclick=exportDiagnostic;
+function candidateTypes(sdp){let result={};for(const m of (sdp||'').matchAll(/ typ (host|srflx|prflx|relay)\b/g))result[m[1]]=(result[m[1]]||0)+1;return result}
+function monitorPeer(p){p.localTypes={};p.remoteTypes={};let pc=p.pc;for(const ev of ['connectionstatechange','iceconnectionstatechange','icegatheringstatechange','signalingstatechange'])pc.addEventListener(ev,()=>{if(p.epoch!==roomEpoch)return;logRTC(ev,peerSummary(p));if(!N.active)renderLobby()});pc.addEventListener('icecandidate',e=>{if(e.candidate){let type=e.candidate.type||'unknown';p.localTypes[type]=(p.localTypes[type]||0)+1;logRTC('ice.local',{type,protocol:e.candidate.protocol||null})}else logRTC('ice.complete')});pc.addEventListener('icecandidateerror',e=>logRTC('ice.error',{code:e.errorCode}));}
+function schedulePrepare(){clearTimeout(prepareTimer);prepareTimer=setTimeout(()=>{if(N.isHost&&currentRoomMeta?.status==='lobby')preparePeers(roomData).catch(e=>{logRTC('roster.error',{error:e.code||e.name});status('Falha ao preparar conexões: '+(e.code||e.message))})},250)}
+function preparePeers(req){const epoch=roomEpoch;const work=async()=>{if(epoch!==roomEpoch||!N.isHost||currentRoomMeta?.status!=='lobby')return;let list=orderedDrivers(req);if(!list.some(([id])=>id===uid))return;let roster=Object.fromEntries(list.map(([id],i)=>[id,i]));let old=currentRoomMeta.roster||{};if(JSON.stringify(old)!==JSON.stringify(roster)){await sdk.update(rr('meta'),{roster});logRTC('roster.ready',{players:list.length})}if(epoch!==roomEpoch)return;for(const [id,p] of peers)if(!Object.hasOwn(roster,id)){p.pc.close();peers.delete(id)}for(const [id] of list)if(id!==uid&&!peers.has(id))setupHostRTC(id).catch(e=>{const p=peers.get(id);if(p)p.error=e.code||e.name;logRTC('offer.error',{error:e.code||e.name});renderLobby()})};prepareChain=prepareChain.catch(()=>{}).then(work);return prepareChain}
+diagTest.onclick=()=>run(async()=>{if(!roomId)return;if(!N.isHost){status('Aguardando o host iniciar novo teste.');renderLobby();return}let req=(await sdk.get(rr('requests'))).val()||{};for(const [id,p] of peers)if(!rtcReady(p)){p.pc.close();peers.delete(id)}await preparePeers(req);status('Teste em andamento. Confira P2P na lista antes de iniciar.');renderLobby()});
 const rtcConfig={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]};
 function rtcReady(p){return p?.fast?.readyState==='open'&&p.pc.connectionState!=='failed'&&p.pc.connectionState!=='closed'}
 function rtcSend(channel,msg){if(channel?.readyState!=='open'||channel.bufferedAmount>32768)return false;try{channel.send(msg);return true}catch(_){return false}}
-function closeRTC(){for(const p of [...peers.values(),rtcGuest].filter(Boolean)){try{p.pc.close()}catch(_){}}peers.clear();rtcGuest=null;rtcRtt=rtcLastPing=rtcInputAt=rtcSnapshotAt=rtcInputSeq=rtcFallbackAt=0;rtcLastInput=-1}
-function gather(pc){if(pc.iceGatheringState==='complete')return Promise.resolve();return new Promise(resolve=>{let timer=setTimeout(done,4500);function done(){clearTimeout(timer);pc.removeEventListener('icegatheringstatechange',check);resolve()}function check(){if(pc.iceGatheringState==='complete')done()}pc.addEventListener('icegatheringstatechange',check)})}
+function closeRTC(){for(const p of [...peers.values(),rtcGuest].filter(Boolean)){try{p.pc.close()}catch(_){}}peers.clear();rtcGuest=null;guestWatchStarted=false;clearTimeout(prepareTimer);rtcRtt=rtcLastPing=rtcInputAt=rtcSnapshotAt=rtcInputSeq=rtcFallbackAt=0;rtcLastInput=-1}
+function gather(pc){if(pc.iceGatheringState==='complete')return Promise.resolve();return new Promise(resolve=>{let timer=setTimeout(done,10000);function done(){clearTimeout(timer);pc.removeEventListener('icegatheringstatechange',check);resolve()}function check(){if(pc.iceGatheringState==='complete')done()}pc.addEventListener('icegatheringstatechange',check)})}
 function attachChannel(p,ch,isHost){if(ch.label==='race-fast')p.fast=ch;else if(ch.label==='race-reliable')p.reliable=ch;else{ch.close();return}
- ch.onmessage=e=>{if(p.epoch!==roomEpoch||typeof e.data!=='string'||e.data.length>48000)return;let m;try{m=JSON.parse(e.data)}catch(_){return}
- if(isHost){if(m.k==='input'&&Number.isInteger(m.b)&&m.b>=0&&m.b<=511&&Number.isInteger(m.n)&&m.n>(p.inputSeq??-1)){p.inputSeq=m.n;p.inputAt=performance.now();remote.set(p.id,{bits:m.b,at:p.inputAt})}else if(m.k==='ping'&&Number.isFinite(m.t))rtcSend(ch,JSON.stringify({k:'pong',t:m.t}));}
+ ch.onerror=()=>logRTC('channel.error',{channel:ch.label});ch.onclose=()=>logRTC('channel.close',{channel:ch.label});ch.onmessage=e=>{if(p.epoch!==roomEpoch||typeof e.data!=='string'||e.data.length>48000)return;let m;try{m=JSON.parse(e.data)}catch(_){return}
+ if(m.k==='ping'&&Number.isFinite(m.t)){rtcSend(ch,JSON.stringify({k:'pong',t:m.t}));return}if(m.k==='pong'&&Number.isFinite(m.t)){let ms=performance.now()-m.t;if(ms>=0&&ms<10000){p.rtt=p.rtt?p.rtt*.8+ms*.2:ms;if(!isHost)rtcRtt=p.rtt}return}if(isHost){if(m.k==='input'&&Number.isInteger(m.b)&&m.b>=0&&m.b<=511&&Number.isInteger(m.n)&&m.n>(p.inputSeq??-1)){p.inputSeq=m.n;p.inputAt=performance.now();remote.set(p.id,{bits:m.b,at:p.inputAt})}else if(m.k==='ping'&&Number.isFinite(m.t))rtcSend(ch,JSON.stringify({k:'pong',t:m.t}));}
  else if(m.k==='pong'&&Number.isFinite(m.t)){let ms=performance.now()-m.t;if(ms>=0&&ms<10000)rtcRtt=rtcRtt?rtcRtt*.8+ms*.2:ms}else if(m.v===1){rtcSnapshotAt=performance.now();acceptSnapshot(e.data,guestSlot)}
  };
- ch.onopen=()=>{if(p.epoch!==roomEpoch)return;if(!isHost){rtcLastInput=-1;rtcInputAt=0;sendRTCInput(true)}};
+ ch.onopen=()=>{if(p.epoch!==roomEpoch)return;logRTC('channel.open',{channel:ch.label});if(!N.active)renderLobby();if(!isHost){rtcLastInput=-1;rtcInputAt=0;sendRTCInput(true)}};
 }
-async function setupHostRTC(id){if(!window.RTCPeerConnection)return;let epoch=roomEpoch,p={id,epoch,pc:new RTCPeerConnection(rtcConfig)};peers.set(id,p);let pc=p.pc;
+async function setupHostRTC(id){if(!window.RTCPeerConnection)return;let epoch=roomEpoch,p={id,epoch,pc:new RTCPeerConnection(rtcConfig)};peers.set(id,p);monitorPeer(p);let pc=p.pc;
  attachChannel(p,pc.createDataChannel('race-fast',{ordered:false,maxRetransmits:0}),true);attachChannel(p,pc.createDataChannel('race-reliable',{ordered:true}),true);
- let unsub=sdk.onValue(rr('rtc/'+id+'/answer'),async snap=>{let value=snap.val();if(!value||epoch!==roomEpoch||pc.signalingState!=='have-local-offer')return;try{await pc.setRemoteDescription(JSON.parse(value))}catch(e){console.warn('RTC answer',e)}},e=>console.warn('RTC fallback',e.code));unsubs.push(unsub);
- await pc.setLocalDescription(await pc.createOffer());await gather(pc);if(epoch===roomEpoch)await sdk.set(rr('rtc/'+id+'/offer'),JSON.stringify(pc.localDescription));
+ let unsub=sdk.onValue(rr('rtc/'+id+'/answer'),async snap=>{let value=snap.val();if(!value||epoch!==roomEpoch||peers.get(id)!==p||pc.signalingState!=='have-local-offer')return;try{let answer=JSON.parse(value);if(answer.token!==p.token)return;p.remoteTypes=candidateTypes(answer.sdp);await pc.setRemoteDescription(answer);logRTC('answer.applied',{types:p.remoteTypes})}catch(e){p.error=e.name;logRTC('answer.error',{error:e.name})}},e=>{p.error=e.code;logRTC('answer.read.error',{error:e.code})});unsubs.push(unsub);
+ p.token=crypto.randomUUID();await pc.setLocalDescription(await pc.createOffer());await gather(pc);if(epoch===roomEpoch&&peers.get(id)===p){await sdk.set(rr('rtc/'+id+'/offer'),JSON.stringify({...pc.localDescription.toJSON(),token:p.token}));logRTC('offer.published',{types:candidateTypes(pc.localDescription.sdp)})}
 }
-function setupGuestRTC(){if(!window.RTCPeerConnection)return;let epoch=roomEpoch;let u=sdk.onValue(rr('rtc/'+uid+'/offer'),async snap=>{let value=snap.val();if(!value||epoch!==roomEpoch||rtcGuest)return;let p={id:uid,epoch,pc:new RTCPeerConnection(rtcConfig)};rtcGuest=p;try{p.pc.ondatachannel=e=>attachChannel(p,e.channel,false);await p.pc.setRemoteDescription(JSON.parse(value));await p.pc.setLocalDescription(await p.pc.createAnswer());await gather(p.pc);if(epoch===roomEpoch)await sdk.set(rr('rtc/'+uid+'/answer'),JSON.stringify(p.pc.localDescription))}catch(e){console.warn('RTC fallback',e);p.pc.close();if(rtcGuest===p)rtcGuest=null}},e=>console.warn('RTC signaling unavailable; Firebase fallback',e.code));unsubs.push(u)}
+function setupGuestRTC(){if(guestWatchStarted)return;guestWatchStarted=true;if(!window.RTCPeerConnection){logRTC('rtc.unsupported');return}let epoch=roomEpoch;let u=sdk.onValue(rr('rtc/'+uid+'/offer'),async snap=>{let value=snap.val();if(!value||epoch!==roomEpoch)return;let offer;try{offer=JSON.parse(value)}catch(_){return}if(rtcGuest?.token===offer.token)return;if(rtcGuest)rtcGuest.pc.close();let p={id:uid,epoch,token:offer.token,pc:new RTCPeerConnection(rtcConfig)};rtcGuest=p;monitorPeer(p);try{p.remoteTypes=candidateTypes(offer.sdp);logRTC('offer.received',{types:p.remoteTypes});p.pc.ondatachannel=e=>attachChannel(p,e.channel,false);await p.pc.setRemoteDescription(offer);await p.pc.setLocalDescription(await p.pc.createAnswer());await gather(p.pc);if(epoch===roomEpoch&&rtcGuest===p){await sdk.set(rr('rtc/'+uid+'/answer'),JSON.stringify({...p.pc.localDescription.toJSON(),token:p.token}));logRTC('answer.published',{types:candidateTypes(p.pc.localDescription.sdp)})}}catch(e){p.error=e.code||e.name;logRTC('answer.publish.error',{error:p.error});p.pc.close();renderLobby()}},e=>{logRTC('offer.read.error',{error:e.code});status('Falha de sinalização: '+e.code)});unsubs.push(u)}
 function sendRTCInput(force=false){if(!rtcReady(rtcGuest)||!N.active||N.isHost||state!=='race')return false;let b=inputBits(),now=performance.now();if(!force&&b===rtcLastInput&&now-rtcInputAt<50)return true;let ok=rtcSend(rtcGuest.fast,JSON.stringify({k:'input',b,n:++rtcInputSeq}));if(ok){rtcLastInput=b;rtcInputAt=now}return ok}
 function rtcHealthy(p,now=performance.now()){return rtcReady(p)&&now-(p.inputAt||0)<700}
 
@@ -165,8 +177,7 @@ function netStats(now){
  el('onlineBadge').textContent=mode+' · '+fps+' loop/s · '+net+(!N.isHost&&age>500?' · SINAL FRACO':'');
 }
 function tick(dt){
- if(!N.active)return;
- let now=performance.now();netStats(now);
+ let now=performance.now();if(!N.active){if(roomId&&currentRoomMeta?.status==='lobby'&&now-diagLast>1000){diagLast=now;for(const p of [...peers.values(),rtcGuest].filter(Boolean))if(rtcReady(p))rtcSend(p.fast,JSON.stringify({k:'ping',t:now}));renderLobby()}return}netStats(now);
  if(N.isHost&&offlineSince&&performance.now()-offlineSince>5000){abortRace('Conexão do host interrompida.');return}
  if(N.isHost){
   if(state!=='race'||ending)return;
@@ -180,7 +191,7 @@ function tick(dt){
  }
 }
 async function finishHost(){if(ending)return;ending=true;try{await sendSnapshot(true);if(roomId)await sdk.update(rr('meta'),{status:'finished'});onlineResults()}catch(e){abortRace(e.message)}}
-function onlineResults(){
+function onlineResults(){let exportBtn=el('raceDiagResult');if(!exportBtn){exportBtn=btn('EXPORTAR DIAGNÓSTICO',exportDiagnostic);exportBtn.id='raceDiagResult';el('result').append(exportBtn)}exportBtn.hidden=false;
  N.active=false;state='result';clearControls();hideRaceBadge();el('hud').style.display=el('map').style.display=el('touch').style.display='none';el('banner').textContent='';el('result').style.display='flex';
  el('summary').textContent='CORRIDA ONLINE LIVRE · sem alteração de carreira';
  let table=el('table');table.replaceChildren();let head=document.createElement('tr');for(let t of ['POS','PILOTO','VOLTAS','TEMPO']){let th=document.createElement('th');th.textContent=t;head.append(th)}table.append(head);order().forEach((c,i)=>{let tr=document.createElement('tr');for(let t of [(i+1)+'º',c.name+(c===player?' (VOCÊ)':''),cl(Math.floor(c.progress/length),0,3)+'/3',formatRaceTime(c.finishTime??null)]){let td=document.createElement('td');td.textContent=t;tr.append(td)}table.append(tr)})
