@@ -97,7 +97,7 @@ function closeRTC(){for(const p of [...peers.values(),rtcGuest].filter(Boolean))
 function gather(pc){if(pc.iceGatheringState==='complete')return Promise.resolve();return new Promise(resolve=>{let timer=setTimeout(done,10000);function done(){clearTimeout(timer);pc.removeEventListener('icegatheringstatechange',check);resolve()}function check(){if(pc.iceGatheringState==='complete')done()}pc.addEventListener('icegatheringstatechange',check)})}
 function attachChannel(p,ch,isHost){if(ch.label==='race-fast')p.fast=ch;else if(ch.label==='race-reliable')p.reliable=ch;else{ch.close();return}
  ch.onerror=()=>logRTC('channel.error',{channel:ch.label});ch.onclose=()=>logRTC('channel.close',{channel:ch.label});ch.onmessage=e=>{if(p.epoch!==roomEpoch||typeof e.data!=='string'||e.data.length>48000)return;let m;try{m=JSON.parse(e.data)}catch(_){return}
- if(m.k==='ping'&&Number.isFinite(m.t)){rtcSend(ch,JSON.stringify({k:'pong',t:m.t}));return}if(m.k==='pong'&&Number.isFinite(m.t)){let ms=performance.now()-m.t;if(ms>=0&&ms<10000){p.rtt=p.rtt?p.rtt*.8+ms*.2:ms;if(!isHost)rtcRtt=p.rtt}return}if(isHost){if(m.k==='input'&&Number.isInteger(m.b)&&m.b>=0&&m.b<=511&&Number.isInteger(m.n)&&m.n>(p.inputSeq??-1)){p.inputSeq=m.n;p.inputAt=performance.now();remote.set(p.id,{bits:m.b,at:p.inputAt})}else if(m.k==='ping'&&Number.isFinite(m.t))rtcSend(ch,JSON.stringify({k:'pong',t:m.t}));}
+ if(m.k==='ping'&&Number.isFinite(m.t)){rtcSend(ch,JSON.stringify({k:'pong',t:m.t}));return}if(m.k==='pong'&&Number.isFinite(m.t)){let ms=performance.now()-m.t;if(ms>=0&&ms<10000){p.rtt=p.rtt?p.rtt*.8+ms*.2:ms;if(!isHost)rtcRtt=p.rtt}return}if(isHost){if(m.k==='input'&&Number.isInteger(m.b)&&m.b>=0&&m.b<=511&&Number.isInteger(m.n)&&m.n>(p.inputSeq??-1)){p.inputSeq=m.n;p.inputAt=performance.now();remote.set(p.id,{bits:m.b,heading:Number.isFinite(m.h)&&Math.abs(m.h)<=Math.PI+.001?m.h:null,at:p.inputAt})}else if(m.k==='ping'&&Number.isFinite(m.t))rtcSend(ch,JSON.stringify({k:'pong',t:m.t}));}
  else if(m.k==='pong'&&Number.isFinite(m.t)){let ms=performance.now()-m.t;if(ms>=0&&ms<10000)rtcRtt=rtcRtt?rtcRtt*.8+ms*.2:ms}else if(m.v===1){rtcSnapshotAt=performance.now();acceptSnapshot(e.data,guestSlot)}
  };
  ch.onopen=()=>{if(p.epoch!==roomEpoch)return;logRTC('channel.open',{channel:ch.label});if(!N.active)renderLobby();if(!isHost){rtcLastInput=-1;rtcInputAt=0;sendRTCInput(true)}};
@@ -108,11 +108,11 @@ async function setupHostRTC(id){if(!window.RTCPeerConnection)return;let epoch=ro
  p.token=crypto.randomUUID();await pc.setLocalDescription(await pc.createOffer());await gather(pc);if(epoch===roomEpoch&&peers.get(id)===p){await sdk.set(rr('rtc/'+id+'/offer'),JSON.stringify({...pc.localDescription.toJSON(),token:p.token}));logRTC('offer.published',{types:candidateTypes(pc.localDescription.sdp)})}
 }
 function setupGuestRTC(){if(guestWatchStarted)return;guestWatchStarted=true;if(!window.RTCPeerConnection){logRTC('rtc.unsupported');return}let epoch=roomEpoch;let u=sdk.onValue(rr('rtc/'+uid+'/offer'),async snap=>{let value=snap.val();if(!value||epoch!==roomEpoch)return;let offer;try{offer=JSON.parse(value)}catch(_){return}if(rtcGuest?.token===offer.token)return;if(rtcGuest)rtcGuest.pc.close();let p={id:uid,epoch,token:offer.token,pc:new RTCPeerConnection(rtcConfig)};rtcGuest=p;monitorPeer(p);try{p.remoteTypes=candidateTypes(offer.sdp);logRTC('offer.received',{types:p.remoteTypes});p.pc.ondatachannel=e=>attachChannel(p,e.channel,false);await p.pc.setRemoteDescription(offer);await p.pc.setLocalDescription(await p.pc.createAnswer());await gather(p.pc);if(epoch===roomEpoch&&rtcGuest===p){await sdk.set(rr('rtc/'+uid+'/answer'),JSON.stringify({...p.pc.localDescription.toJSON(),token:p.token}));logRTC('answer.published',{types:candidateTypes(p.pc.localDescription.sdp)})}}catch(e){p.error=e.code||e.name;logRTC('answer.publish.error',{error:p.error});p.pc.close();renderLobby()}},e=>{logRTC('offer.read.error',{error:e.code});status('Falha de sinalização: '+e.code)});unsubs.push(u)}
-function sendRTCInput(force=false){if(!rtcReady(rtcGuest)||!N.active||N.isHost||state!=='race')return false;let b=inputBits(),now=performance.now();if(!force&&b===rtcLastInput&&now-rtcInputAt<50)return true;let ok=rtcSend(rtcGuest.fast,JSON.stringify({k:'input',b,n:++rtcInputSeq}));if(ok){rtcLastInput=b;rtcInputAt=now}return ok}
+function sendRTCInput(force=false){if(!rtcReady(rtcGuest)||!N.active||N.isHost||state!=='race')return false;let b=inputBits(),now=performance.now();if(!force&&b===rtcLastInput&&now-rtcInputAt<50)return true;let ok=rtcSend(rtcGuest.fast,JSON.stringify({k:'input',b,h:Number.isFinite(key.heading)?Math.round(key.heading*1000)/1000:null,n:++rtcInputSeq}));if(ok){rtcLastInput=b;rtcInputAt=now}return ok}
 function rtcHealthy(p,now=performance.now()){return rtcReady(p)&&now-(p.inputAt||0)<700}
 
 function watchInputs(){let epoch=roomEpoch;const p=rr('inputs');for(let fn of [sdk.onChildAdded,sdk.onChildChanged])unsubs.push(fn(p,s=>{if(epoch===roomEpoch&&!rtcHealthy(peers.get(s.key)))remote.set(s.key,{bits:Number(s.val())&511,at:performance.now()})}));unsubs.push(sdk.onChildRemoved(p,s=>{if(!rtcHealthy(peers.get(s.key)))remote.delete(s.key)}))}
-function hostControls(id){if(!N.active||!N.isHost||!id)return null;let data=remote.get(id);if(!data||performance.now()-data.at>1600)return null;return Object.fromEntries(keysList.map((k,i)=>[k,Boolean(data.bits&(1<<i))]))}
+function hostControls(id){if(!N.active||!N.isHost||!id)return null;let data=remote.get(id);if(!data||performance.now()-data.at>1600)return null;return {...Object.fromEntries(keysList.map((k,i)=>[k,Boolean(data.bits&(1<<i))])),heading:data.heading??null}}
 function showRaceBadge(t){el('onlineBadge').textContent=t;el('onlineBadge').style.display='block';el('onlineQuit').style.display='block'}
 function hideRaceBadge(){el('onlineBadge').style.display=el('onlineQuit').style.display='none'}
 async function startGuest(meta,i){
@@ -138,7 +138,7 @@ function acceptSnapshot(raw,i){
  if(state!=='race'&&!p.done){state='race';el('menu').style.display='none';el('result').style.display='none';el('hud').style.display='flex';el('map').style.display='block';el('touch').style.display=('ontouchstart'in window||navigator.maxTouchPoints)?'flex':'none';camX=player.x;camY=player.y;document.querySelector('[data-k=gun]').style.display=player.d.gun?'inline-block':'none';document.querySelector('[data-k=mis]').style.display=player.d.mis?'inline-block':'none'}
  if(p.done){onlineResults();return}el('banner').textContent=count>0?String(Math.ceil(count)):time<.8?'GO!':'';
 }
-function inputBits(){return keysList.reduce((n,k,i)=>n+(key[k]?1<<i:0),0)}
+function inputBits(){let input=key;if(Number.isFinite(key.heading)&&player){let a=targets[guestSlot]?.a??player.a,d=driveControls(key,a);input={...key,left:d.steer<-.12,right:d.steer>.12,gas:!d.brake,brake:!!d.brake}}return keysList.reduce((n,k,i)=>n+(input[k]?1<<i:0),0)}
 async function sendInput(force=false){
  if(!roomId||!N.active||N.isHost||state!=='race')return;if(sendRTCInput(force)&&performance.now()-rtcSnapshotAt<500)return;if(!connected)return;
  let bits=inputBits(),now=performance.now();
@@ -151,13 +151,13 @@ function predictLocal(dt,now){
  let c=player,p=localPrediction,t=targets[guestSlot];if(!c||!p||!t)return;
  if(count>0||c.dead||!c.lives||c.place){Object.assign(p,{x:t.x,y:t.y,a:t.a,v:t.v});Object.assign(c,{x:p.x,y:p.y,a:p.a,v:p.v});return}
  const age=now-lastSnapshotAt;if(age>900){p.v*=Math.exp(-dt*5);return}
- let n=nearest(p.x,p.y),off=n.d>98,steer=(key.right?1:0)-(key.left?1:0),gas=key.gas?1:0,brake=key.brake?1:0,max=c.d.max*(.62+.38*c.hp/c.d.hp)*c.engine*(off?.5:1)*(track.sand?.94:1);
+ let n=nearest(p.x,p.y),off=n.d>98,{steer,gas,brake,absolute}=driveControls(key,p.a),max=c.d.max*(.62+.38*c.hp/c.d.hp)*c.engine*(off?.5:1)*(track.sand?.94:1);
  if(c.boost>0&&!off)max*=1.5;
- p.a+=steer*c.d.turn*cl(Math.abs(p.v)/100,0,1)*dt*(p.v<0?-1:1)*(c.oil?.45:1);
+ p.a+=steer*c.d.turn*cl(Math.abs(p.v)/100,absolute?.48:0,1)*dt*(absolute?1:p.v<0?-1:1)*(c.oil?.45:1);
  p.v+=((gas*c.d.acc*c.engine*(c.boost>0?1.65:1))-brake*c.d.acc*(p.v>5?2:.7)-p.v*c.d.acc/c.d.max*(off?2:1))*dt;
- p.v=cl(p.v,-max*.3,max);p.x=cl(p.x+Math.cos(p.a)*p.v*dt,25,track.w-25);p.y=cl(p.y+Math.sin(p.a)*p.v*dt,25,track.h-25);
+ p.v=cl(p.v,0,max);p.x=cl(p.x+Math.cos(p.a)*p.v*dt,25,track.w-25);p.y=cl(p.y+Math.sin(p.a)*p.v*dt,25,track.h-25);
  let near=nearest(p.x,p.y);if(near.d>138){let a=pts[near.idx];p.x=a.x+(p.x-a.x)/near.d*138;p.y=a.y+(p.y-a.y)/near.d*138;p.v*=.66}
- if(Number.isFinite(p.tx)){let elapsed=cl((now-t.at)/1000,0,.25),tx=p.tx+Math.cos(p.ta)*p.tv*elapsed,ty=p.ty+Math.sin(p.ta)*p.tv*elapsed;let err=Math.hypot(tx-p.x,ty-p.y),f=1-Math.exp(-dt*(err>80?8:err>25?3:1.1));p.x+=(tx-p.x)*f;p.y+=(ty-p.y)*f;if(!steer)p.a+=ang(p.ta-p.a)*(1-Math.exp(-dt*2));if(!gas&&!brake)p.v+=(p.tv-p.v)*(1-Math.exp(-dt*2))}
+ if(Number.isFinite(p.tx)){let elapsed=cl((now-t.at)/1000,0,.25),tx=p.tx+Math.cos(p.ta)*p.tv*elapsed,ty=p.ty+Math.sin(p.ta)*p.tv*elapsed;let err=Math.hypot(tx-p.x,ty-p.y),f=1-Math.exp(-dt*(err>80?8:err>25?3:1.1));p.x+=(tx-p.x)*f;p.y+=(ty-p.y)*f;if(!steer&&!absolute)p.a+=ang(p.ta-p.a)*(1-Math.exp(-dt*2));if(!gas&&!brake)p.v+=(p.tv-p.v)*(1-Math.exp(-dt*2))}
  Object.assign(c,{x:p.x,y:p.y,a:p.a,v:p.v})
 }
 function interpolateOthers(now){
