@@ -1,0 +1,27 @@
+name: Peba Race multiplayer validation
+on:
+  push:
+    branches: [teste]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate JavaScript and rules JSON
+        run: |
+          node --check race-online.js
+          node -e "const fs=require('node:fs');const vm=require('node:vm');const html=fs.readFileSync('index.html','utf8');const scripts=[...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)];if(!scripts.length)throw Error('Missing game script');for(const s of scripts)new vm.Script(s[1]);const rules=JSON.parse(fs.readFileSync('database.rules.json','utf8'));if(!rules.rules.pebaRaceV1||!rules.rules.gamesV2||rules.rules['.read']!==false||rules.rules['.write']!==false)throw Error('Invalid rules structure');console.log('Syntax and namespace checks passed')"
+      - name: Package homologation files
+        uses: actions/upload-artifact@v4
+        with:
+          name: peba-race-multiplayer-beta
+          path: |
+            index.html
+            race-online.js
+            database.rules.json
