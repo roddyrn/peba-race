@@ -42,14 +42,67 @@ jobs:
           if(!html.includes(marker))throw Error('Multiplayer module marker missing');
           const bundled=module.replace(/<\/script/gi,'<\\/script');
           html=html.replace(marker,()=>'<script>'+bundled+'</script>');
-          html=html.replace('</body>','</body>');
-          html=html.replace('</html>','<div style="position:fixed;bottom:2px;left:4px;font:9px monospace;color:#aeb9cb;z-index:31;pointer-events:none">WEBRTC · '+version+'</div></html>');
+
           if(!html.includes('function rtcHealthy')||html.includes(marker))throw Error('Multiplayer bundling failed');
           fs.writeFileSync(p,html);
           for(const file of ['dist/index.html',p])for(const m of fs.readFileSync(file,'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g))new vm.Script(m[1]);
           if(!html.includes('window.PEBA_FIREBASE_API_KEY=')||html.includes(tag))throw Error('Firebase injection failed');
           console.log('Firebase configuration embedded in beta HTML; asset version: '+version);
           NODE
+          python3 <<'PY'
+          import os, json, struct, zlib, pathlib
+          dist=pathlib.Path('dist')
+          version=os.environ.get('GITHUB_SHA','local')[:12]
+          release='0.2.'+os.environ.get('GITHUB_RUN_NUMBER','0')
+          def png(size,online):
+              def chunk(t,d): return struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d)&0xffffffff)
+              rows=[]
+              for y in range(size):
+                  row=bytearray([0])
+                  for x in range(size):
+                      u=x/size; v=y/size
+                      color=(16,22,32)
+                      if .18<u<.82 and .14<v<.86: color=(43,48,58)
+                      if .19<u<.23 or .77<u<.81:
+                          if .14<v<.86: color=(190,55,40) if int(v*12)%2 else (232,229,216)
+                      if .34<u<.66 and .29<v<.71: color=(37,170,210) if online else (235,103,65)
+                      if .39<u<.61 and .36<v<.49: color=(177,221,239)
+                      if .39<u<.61 and .56<v<.64: color=(22,40,54)
+                      if (.30<u<.36 or .64<u<.70) and (.32<v<.43 or .60<v<.71): color=(5,9,13)
+                      if .36<u<.43 or .57<u<.64:
+                          if .29<v<.33: color=(255,240,165)
+                      row.extend(color)
+                  rows.append(bytes(row))
+              return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',size,size,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(b''.join(rows),9))+chunk(b'IEND',b'')
+          ui=r"""<style>#pr-version{position:fixed;bottom:max(2px,env(safe-area-inset-bottom));left:5px;z-index:40;font:10px monospace;color:#c1ccd9;background:#101622dc;border-radius:3px;padding:2px 5px;pointer-events:none}#pr-install-help{position:fixed;inset:0;background:#000b;z-index:100;display:grid;place-items:center;padding:18px}#pr-install-help[hidden]{display:none}#pr-install-help section{max-width:420px;background:#182330;color:#fff;border:1px solid #6c7887;border-radius:14px;padding:20px;line-height:1.5}#pr-install{border-color:#6ac7a3;background:#163c34;color:#e0fff2}#pr-update{font-size:11px}</style>
+          <div id="pr-version">__LABEL__</div><div id="pr-install-help" hidden><section><h2>Instalar Peba Race</h2><p id="pr-install-text"></p><button id="pr-install-close" type="button">FECHAR</button></section></div>
+          <script>
+          (()=>{let promptEvent=null;const btn=document.createElement('button');btn.id='pr-install';btn.type='button';btn.textContent='INSTALAR APP';const menu=document.getElementById('menu');menu.insertBefore(btn,document.getElementById('graphicsMenu'));const help=document.getElementById('pr-install-help');const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;function refresh(){btn.hidden=standalone()}refresh();window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();promptEvent=e;refresh()});window.addEventListener('appinstalled',()=>{promptEvent=null;btn.hidden=true});btn.onclick=async()=>{if(promptEvent){const p=promptEvent;promptEvent=null;try{await p.prompt();await p.userChoice;refresh();return}catch(_){}}let ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);document.getElementById('pr-install-text').textContent=ios?'No Safari, toque em Compartilhar, escolha Adicionar à Tela de Início e confirme. Se estiver no navegador interno de outro app, abra o endereço no Safari.':'Abra o menu do navegador e escolha Instalar aplicativo ou Adicionar à tela inicial. Se a opção não aparecer, abra no Chrome ou Edge.';help.hidden=false};document.getElementById('pr-install-close').onclick=()=>help.hidden=true;
+          const update=document.createElement('button');update.id='pr-update';update.type='button';update.textContent='VERIFICAR ATUALIZAÇÃO';menu.appendChild(update);update.onclick=()=>{let u=new URL(location.href);u.searchParams.set('refresh',Date.now());location.replace(u.href)};
+          if('serviceWorker' in navigator){navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(e=>console.warn('PWA',e))}
+          })();
+          </script>"""
+          for folder,online in [(dist,False),(dist/'beta',True)]:
+              label=('ONLINE WEBRTC' if online else 'INDIVIDUAL')+' · v'+release+' · '+version
+              name='Peba Race Online' if online else 'Peba Race'
+              manifest={'id':'./','name':name,'short_name':name,'start_url':'./','scope':'./','display':'standalone','background_color':'#101622','theme_color':'#101622','lang':'pt-BR','icons':[{'src':f'icon-{n}.png','sizes':f'{n}x{n}','type':'image/png','purpose':'any'} for n in (192,512)]}
+              (folder/'manifest.webmanifest').write_text(json.dumps(manifest,ensure_ascii=False),encoding='utf-8')
+              for n in (192,512,180): (folder/f'icon-{n}.png').write_bytes(png(n,online))
+              file=folder/'index.html'
+              html=file.read_text(encoding='utf-8')
+              html=html.replace('<title>', '<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><meta name="theme-color" content="#101622"><meta name="apple-mobile-web-app-capable" content="yes"><title>',1)
+              html=html.replace('</html>',ui.replace('__LABEL__',label)+'</html>',1)
+              file.write_text(html,encoding='utf-8')
+              sw=r"""const CACHE='peba-race-__MODE__-__VERSION__';const PREFIX='peba-race-__MODE__-';const BASE=new URL(self.registration.scope);const HOME=new URL('index.html',BASE).href;
+          self.addEventListener('install',e=>e.waitUntil(self.skipWaiting()));
+          self.addEventListener('activate',e=>e.waitUntil((async()=>{for(const k of await caches.keys())if(k.startsWith(PREFIX)&&k!==CACHE)await caches.delete(k);await self.clients.claim()})()));
+          self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||e.request.mode!=='navigate'||u.origin!==BASE.origin||!(u.pathname===BASE.pathname||u.pathname===new URL(HOME).pathname))return;e.respondWith((async()=>{const c=await caches.open(CACHE);try{const r=await fetch(e.request,{cache:'no-store'});if(r.ok)await c.put(HOME,r.clone());return r}catch(err){const old=await c.match(HOME);if(old)return old;throw err}})())});"""
+              (folder/'sw.js').write_text(sw.replace('__MODE__','online' if online else 'solo').replace('__VERSION__',version),encoding='utf-8')
+          print('PWA manifests, icons, version labels and network-first workers generated')
+          
+          PY
+          node --check dist/sw.js
+          node --check dist/beta/sw.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
