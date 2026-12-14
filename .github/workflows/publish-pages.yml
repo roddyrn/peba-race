@@ -26,7 +26,22 @@ jobs:
           cp index.html dist/index.html
           cp beta/index.html beta/race-online.js dist/beta/
           node --check dist/beta/race-online.js
-          node -e 'const fs=require("node:fs");const vm=require("node:vm");for(const p of ["dist/index.html","dist/beta/index.html"]){const html=fs.readFileSync(p,"utf8");for(const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g))new vm.Script(m[1]);}const key=(process.env.VITE_FIREBASE_API_KEY||"").trim();if(!/^AIza[\w-]{35}$/.test(key))throw Error("VITE_FIREBASE_API_KEY missing or invalid format");fs.writeFileSync("dist/beta/firebase-runtime.js","window.PEBA_FIREBASE_API_KEY="+JSON.stringify(key)+";\n");console.log("Firebase runtime configuration generated");'
+          node <<'NODE'
+          const fs=require('node:fs'),vm=require('node:vm');
+          const key=(process.env.VITE_FIREBASE_API_KEY||'').trim();
+          if(!/^AIza[\w-]{35}$/.test(key)) throw Error('VITE_FIREBASE_API_KEY missing or invalid format');
+          const p='dist/beta/index.html';
+          let html=fs.readFileSync(p,'utf8');
+          const tag='<script src="firebase-runtime.js"></script>';
+          if(!html.includes(tag)) throw Error('Missing Firebase configuration marker');
+          html=html.replace(tag,()=>'<script>window.PEBA_FIREBASE_API_KEY='+JSON.stringify(key)+';</script>');
+          const version=(process.env.GITHUB_SHA||'build').slice(0,12);
+          html=html.replace('<script src="race-online.js"></script>','<script src="race-online.js?v='+version+'"></script>');
+          fs.writeFileSync(p,html);
+          for(const file of ['dist/index.html',p])for(const m of fs.readFileSync(file,'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g))new vm.Script(m[1]);
+          if(!html.includes('window.PEBA_FIREBASE_API_KEY=')||html.includes(tag))throw Error('Firebase injection failed');
+          console.log('Firebase configuration embedded in beta HTML; asset version: '+version);
+          NODE
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
