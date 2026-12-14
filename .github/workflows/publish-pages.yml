@@ -36,7 +36,15 @@ jobs:
           if(!html.includes(tag)) throw Error('Missing Firebase configuration marker');
           html=html.replace(tag,()=>'<script>window.PEBA_FIREBASE_API_KEY='+JSON.stringify(key)+';</script>');
           const version=(process.env.GITHUB_SHA||'build').slice(0,12);
-          html=html.replace('<script src="race-online.js"></script>','<script src="race-online.js?v='+version+'"></script>');
+          const module=fs.readFileSync('dist/beta/race-online.js','utf8');
+          if(!module.includes('function rtcHealthy')||!module.includes('RTCPeerConnection'))throw Error('WebRTC module missing');
+          const marker='<script src="race-online.js"></script>';
+          if(!html.includes(marker))throw Error('Multiplayer module marker missing');
+          const bundled=module.replace(/<\/script/gi,'<\\/script');
+          html=html.replace(marker,()=>'<script>'+bundled+'</script>');
+          html=html.replace('</body>','</body>');
+          html=html.replace('</html>','<div style="position:fixed;bottom:2px;left:4px;font:9px monospace;color:#aeb9cb;z-index:31;pointer-events:none">WEBRTC · '+version+'</div></html>');
+          if(!html.includes('function rtcHealthy')||html.includes(marker))throw Error('Multiplayer bundling failed');
           fs.writeFileSync(p,html);
           for(const file of ['dist/index.html',p])for(const m of fs.readFileSync(file,'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g))new vm.Script(m[1]);
           if(!html.includes('window.PEBA_FIREBASE_API_KEY=')||html.includes(tag))throw Error('Firebase injection failed');
