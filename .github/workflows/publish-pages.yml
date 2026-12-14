@@ -82,6 +82,31 @@ jobs:
           if('serviceWorker' in navigator){navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(e=>console.warn('PWA',e))}
           })();
           </script>"""
+          edition_ui=r"""<style>
+          #pr-edition-picker,#pr-godot-shell{position:fixed;inset:0;z-index:2000;background:#0e151f;color:#e6edf4;font-family:system-ui,sans-serif;box-sizing:border-box}
+          #pr-edition-picker[hidden],#pr-godot-shell[hidden]{display:none!important}
+          #pr-edition-picker{display:grid;place-items:center;overflow:auto;padding:12px max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));background:radial-gradient(ellipse at 70% 0,#263b50,#101722 65%)}
+          #pr-edition-picker section{width:min(620px,100%);text-align:center}
+          #pr-edition-picker h1{font-size:clamp(24px,5vw,42px);letter-spacing:.14em;margin:0 0 4px;color:#f0f4f7}
+          #pr-edition-picker p{font-size:13px;color:#aab8c7;margin:6px 0 16px}
+          #pr-edition-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+          #pr-edition-options button{min-height:100px;padding:14px 8px;background:#202d3b;border:1px solid #52677a;color:#eef4fa;border-radius:12px;font:700 17px system-ui;touch-action:manipulation;white-space:normal}
+          #pr-edition-options button:last-child{border-color:#71a4d0;background:linear-gradient(140deg,#25445f,#172a3a)}
+          #pr-edition-options small{display:block;color:#b5c5d4;font:12px/1.4 system-ui;margin-top:7px}
+          #pr-edition-picker footer{font-size:11px;color:#8294a7;margin-top:14px}
+          #pr-godot-shell{display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+          #pr-godot-toolbar{display:flex;align-items:center;gap:12px;flex:none;min-height:34px;padding:2px 8px;background:#141e2a;border-bottom:1px solid #39485b}
+          #pr-godot-toolbar button{padding:5px 10px;font:600 11px system-ui;border:1px solid #536b84;border-radius:5px;background:#23354a;color:#edf3fb;touch-action:manipulation}
+          #pr-godot-toolbar span{font:11px system-ui;color:#aabacc}
+          #pr-godot-frame{width:100%;flex:1;min-height:0;border:0;display:block;background:#111820}
+          #pr-edition-return{border-color:#7693ab;background:#24354a;color:#e0ebf4;font-size:12px}
+          @media(max-height:340px){#pr-edition-options button{min-height:72px;padding:6px}#pr-edition-picker p{margin:4px 0 8px}#pr-edition-picker footer{margin-top:6px}}
+          </style>
+          <div id="pr-edition-picker" hidden role="dialog" aria-modal="true" aria-label="Escolher edição do Peba Race"><section><h1>PEBA RACE</h1><p>ESCOLHA A EDIÇÃO</p><div id="pr-edition-options"><button id="pr-choose-canvas" type="button">CANVAS 2D<small>__CANVAS_LABEL__</small></button><button id="pr-choose-godot" type="button">GODOT 3D<small>Nova engine · visão superior</small></button></div><footer>Mesmo aplicativo · carreiras independentes · __VERSION__</footer></section></div>
+          <div id="pr-godot-shell" hidden><div id="pr-godot-toolbar"><button id="pr-godot-back" type="button">‹ TROCAR EDIÇÃO</button><span>PEBA RACE / GODOT</span></div></div>
+          <script>
+          (()=>{const picker=document.getElementById('pr-edition-picker'),shell=document.getElementById('pr-godot-shell');let frame=null;const home=document.getElementById('homeActions');const back=document.createElement('button');back.id='pr-edition-return';back.type='button';back.textContent='TROCAR EDIÇÃO';home.appendChild(back);function showPicker(){if(frame){frame.remove();frame=null}shell.hidden=true;picker.hidden=false;document.getElementById('pr-choose-canvas').focus({preventScroll:true})}back.onclick=showPicker;document.getElementById('pr-choose-canvas').onclick=()=>{picker.hidden=true};document.getElementById('pr-choose-godot').onclick=()=>{picker.hidden=true;shell.hidden=false;frame=document.createElement('iframe');frame.id='pr-godot-frame';frame.title='Peba Race Godot';frame.setAttribute('allow','fullscreen; autoplay; gamepad');frame.setAttribute('allowfullscreen','');frame.src=new URL('__GODOT_PATH__?build=__VERSION__',location.href).href;shell.appendChild(frame)};document.getElementById('pr-godot-back').onclick=()=>{if(confirm('Voltar ao seletor? Uma corrida Godot em andamento será encerrada.'))showPicker()};if(!new URL(location.href).searchParams.has('room'))showPicker()})();
+          </script>"""
           for folder,online in [(dist,False),(dist/'beta',True)]:
               label=('ONLINE WEBRTC' if online else 'INDIVIDUAL')+' · v'+release+' · '+version
               name='Peba Race Online' if online else 'Peba Race'
@@ -91,7 +116,8 @@ jobs:
               file=folder/'index.html'
               html=file.read_text(encoding='utf-8')
               html=html.replace('<title>', '<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><meta name="theme-color" content="#101622"><meta name="apple-mobile-web-app-capable" content="yes"><title>',1)
-              html=html.replace('</html>',ui.replace('__LABEL__',label)+'</html>',1)
+              edition=edition_ui.replace('__CANVAS_LABEL__','Campeonato e multiplayer online' if online else 'Campeonato individual clássico').replace('__GODOT_PATH__','../godot/' if online else './godot/').replace('__VERSION__',version)
+              html=html.replace('</html>',ui.replace('__LABEL__',label)+edition+'</html>',1)
               file.write_text(html,encoding='utf-8')
               sw=r"""const CACHE='peba-race-__MODE__-__VERSION__';const PREFIX='peba-race-__MODE__-';const BASE=new URL(self.registration.scope);const HOME=new URL('index.html',BASE).href;
           self.addEventListener('install',e=>e.waitUntil(self.skipWaiting()));
