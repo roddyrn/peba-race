@@ -1,0 +1,43 @@
+name: Publish Peba Race
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build static site and inject Firebase configuration
+        env:
+          VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
+        run: |
+          mkdir -p dist/beta
+          cp index.html dist/index.html
+          cp beta/index.html beta/race-online.js dist/beta/
+          node --check dist/beta/race-online.js
+          node -e 'const fs=require("node:fs");const vm=require("node:vm");for(const p of ["dist/index.html","dist/beta/index.html"]){const html=fs.readFileSync(p,"utf8");for(const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g))new vm.Script(m[1]);}const key=(process.env.VITE_FIREBASE_API_KEY||"").trim();if(!/^AIza[\w-]{35}$/.test(key))throw Error("VITE_FIREBASE_API_KEY missing or invalid format");fs.writeFileSync("dist/beta/firebase-runtime.js","window.PEBA_FIREBASE_API_KEY="+JSON.stringify(key)+";\n");console.log("Firebase runtime configuration generated");'
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
