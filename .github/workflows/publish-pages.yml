@@ -103,6 +103,33 @@ jobs:
           PY
           node --check dist/sw.js
           node --check dist/beta/sw.js
+      - name: Install Godot and Web export templates
+        env:
+          GODOT_VERSION: "4.5.1"
+        run: |
+          set -euo pipefail
+          base="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable"
+          mkdir -p "$RUNNER_TEMP/godot" "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          curl --fail --location --retry 3 "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -o "$RUNNER_TEMP/godot/engine.zip"
+          unzip -q "$RUNNER_TEMP/godot/engine.zip" -d "$RUNNER_TEMP/godot"
+          chmod +x "$RUNNER_TEMP/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64"
+          ln -s "$RUNNER_TEMP/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" "$RUNNER_TEMP/godot/godot"
+          curl --fail --location --retry 3 "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" -o "$RUNNER_TEMP/godot/templates.tpz"
+          unzip -q "$RUNNER_TEMP/godot/templates.tpz" 'templates/web*' -d "$RUNNER_TEMP/godot"
+          cp "$RUNNER_TEMP/godot/templates/"web* "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
+          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+      - name: Validate and export Godot prototype
+        run: |
+          set -euo pipefail
+          mkdir -p dist/godot
+          godot --headless --path godot --editor --import --quit
+          godot --headless --path godot --check-only --script res://race.gd
+          godot --headless --path godot --quit-after 3
+          godot --headless --path godot --export-release Web "$PWD/dist/godot/index.html"
+          test -s dist/godot/index.html
+          test -s dist/godot/index.wasm
+          test -s dist/godot/index.pck
+          du -h dist/godot/*
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
