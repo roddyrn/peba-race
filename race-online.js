@@ -2,7 +2,7 @@
 (()=>{
 'use strict';
 const el=id=>document.getElementById(id), status=msg=>{el('onlineStatus').textContent=msg};
-const cfg={apiKey:'',authDomain:'peba-chess.firebaseapp.com',databaseURL:'https://peba-chess-default-rtdb.firebaseio.com',projectId:'peba-chess',appId:'1:548281302246:web:f724b9d6c375bca38d4f27'};
+const cfg={apiKey:"AIzaSyCxCzvAhMqR4c1SP_jJc7cv5SVf8SOEhJs",authDomain:'peba-chess.firebaseapp.com',databaseURL:'https://peba-chess-default-rtdb.firebaseio.com',projectId:'peba-chess',appId:'1:548281302246:web:f724b9d6c375bca38d4f27'};
 const root='pebaRaceV1', keysList=['left','right','gas','brake','gun','mis','mine','turbo','special'];
 let sdk,db,auth,uid,roomId='',roomData=null,unsubs=[],disconnects=[],inputClock=0,snapshotClock=0,heartbeat=0,writing=false,sending=false,connected=false,lastSnapshotAt=0,firstFinish=null,ending=false,joining=false,lastSeq=-1,sequence=0,roomEpoch=0,targets=[],currentRoomMeta=null,stopping=false,joinedRace=false,offlineSince=0;
 const N=window.raceNet={active:false,isHost:false,starting:false,drivers:[],hostControls, tick};
@@ -17,7 +17,7 @@ function watch(path,fn){let epoch=roomEpoch;let u=sdk.onValue(rr(path),snap=>{if
 function cleanupWatch(){for(let f of unsubs.splice(0))try{f()}catch(_){}}
 async function init(){
  if(db&&uid)return;
- let apiKey=el('onlineApiKey').value.trim()||read('pebaRace.firebaseKey');
+ let apiKey=cfg.apiKey;
  if(!apiKey)throw Error('Informe a Web API Key do projeto Firebase peba-chess na configuração do primeiro acesso.');
  status('Conectando ao Firebase…');
  const base='https://www.gstatic.com/firebasejs/10.12.5/';
