@@ -423,6 +423,21 @@
           },
           "$other": {
             ".validate": false
+          },
+          "rtc": {
+            "$peer": {
+              "offer": {
+                ".write": "auth != null && root.child('pebaRaceV1/rooms').child($id).child('meta').child('host').val() === auth.uid && root.child('pebaRaceV1/rooms').child($id).child('meta').child('roster').child($peer).exists() && root.child('pebaRaceV1/rooms').child($id).child('meta').child('expiresAt').val() > now",
+                ".validate": "newData.isString() && newData.val().length <= 48000"
+              },
+              "answer": {
+                ".write": "auth != null && auth.uid === $peer && root.child('pebaRaceV1/rooms').child($id).child('meta').child('roster').child($peer).exists() && root.child('pebaRaceV1/rooms').child($id).child('meta').child('expiresAt').val() > now",
+                ".validate": "newData.isString() && newData.val().length <= 48000"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
           }
         }
       }
