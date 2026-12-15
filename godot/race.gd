@@ -1,10 +1,10 @@
 extends Node3D
 
-const VERSION = "0.2.1"
+const VERSION = "0.2.2"
 const NAMES = ["VESPER", "BULWARK", "MISTRAL"]
 const COLORS = [Color("#c53d35"), Color("#3b70b6"), Color("#27896b")]
-const SPEEDS = [32.0, 26.0, 29.0]
-const ACCELS = [24.0, 18.0, 21.0]
+const SPEEDS = [16.0, 13.0, 14.5]
+const ACCELS = [12.0, 9.0, 10.5]
 const TURNS = [2.9, 2.3, 2.6]
 const COURSE = [Vector3(-31,0,21), Vector3(4,0,21), Vector3(30,0,17), Vector3(39,0,0), Vector3(33,0,-22), Vector3(12,0,-27), Vector3(0,0,-15), Vector3(-10,0,-6), Vector3(-22,0,-22), Vector3(-39,0,-13), Vector3(-42,0,7)]
 const TRACK_NAMES = ["RALLY CIRCUIT","CANYON DUNES","INDUSTRIAL NIGHT","ALPINE SUMMIT","HARBOR RUN","BLACK FOREST","FROST PEAK","INFERNO RIDGE"]
@@ -33,6 +33,24 @@ var finish_wait = -1.0
 var projectiles: Array[Dictionary] = []
 var supplies: Array[Dictionary] = []
 var pending_weapon = ""
+var camera_mode=0
+const CAMERA_NAMES=["SUPERIOR","PANORÂMICA","AÉREA INCLINADA","SEGUIMENTO"]
+var camera_button: Button
+var weapon_buttons: Array[Button]=[]
+var touch_actions: Dictionary={}
+var brake_touch=-1
+var held_weapon=""
+var ui_root: Control
+var garage_scroll: ScrollContainer
+var hud_panel: PanelContainer
+var status_panel: PanelContainer
+var race_meter: ProgressBar
+var boost_meter: ProgressBar
+var ui_size=Vector2(960,540)
+var race_paused=false
+var pause_button: Button
+var map_display: Control
+var map_path=PackedVector2Array()
 var turbo_request = false
 var sun_light: DirectionalLight3D
 var world_env: Environment
@@ -320,29 +338,57 @@ func build_ui() -> void:
 	var layer = CanvasLayer.new()
 	add_child(layer)
 	var root = Control.new()
-	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(root)
-	hud = Label.new()
-	hud.position = Vector2(18,12)
-	hud.add_theme_font_size_override("font_size",19)
-	hud.add_theme_color_override("font_outline_color",Color.BLACK)
-	hud.add_theme_constant_override("outline_size",5)
-	root.add_child(hud)
-	race_status=Label.new()
-	race_status.position=Vector2(580,12)
-	race_status.add_theme_color_override("font_outline_color",Color.BLACK)
-	race_status.add_theme_constant_override("outline_size",4)
-	root.add_child(race_status)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ui_root=root
 	root.theme = racing_theme()
+	hud_panel=PanelContainer.new()
+	hud_panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	hud_panel.add_theme_stylebox_override("panel",ui_panel(Color("#101c2bdb"),Color("#536779"),9))
+	root.add_child(hud_panel)
+	hud=Label.new()
+	hud.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	hud.add_theme_font_size_override("font_size",20)
+	hud_panel.add_child(hud)
+	status_panel=PanelContainer.new()
+	status_panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	status_panel.add_theme_stylebox_override("panel",ui_panel(Color("#101c2bdb"),Color("#536779"),9))
+	root.add_child(status_panel)
+	var stats=VBoxContainer.new()
+	stats.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	stats.add_theme_constant_override("separation",3)
+	status_panel.add_child(stats)
+	race_status=Label.new()
+	race_status.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	race_status.add_theme_font_size_override("font_size",15)
+	stats.add_child(race_status)
+	race_meter=ProgressBar.new()
+	race_meter.show_percentage=false
+	race_meter.custom_minimum_size=Vector2(190,9)
+	race_meter.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	race_meter.add_theme_stylebox_override("background",round_style(Color("#35414a"),4))
+	race_meter.add_theme_stylebox_override("fill",round_style(Color("#67cb91"),4))
+	stats.add_child(race_meter)
+	boost_meter=ProgressBar.new()
+	boost_meter.show_percentage=false
+	boost_meter.custom_minimum_size=Vector2(190,8)
+	boost_meter.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	boost_meter.add_theme_stylebox_override("background",round_style(Color("#35414a"),4))
+	boost_meter.add_theme_stylebox_override("fill",round_style(Color("#55baf0"),4))
+	stats.add_child(boost_meter)
 	home_panel=PanelContainer.new()
 	home_panel.position=Vector2(22,22)
 	home_panel.size=Vector2(390,496)
 	home_panel.add_theme_stylebox_override("panel",ui_panel(Color("#101c2bee"),Color("#42566a"),14))
 	root.add_child(home_panel)
+	var home_scroll=ScrollContainer.new()
+	home_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	home_panel.add_child(home_scroll)
 	var home=VBoxContainer.new()
-	home.add_theme_constant_override("separation",9)
-	home_panel.add_child(home)
+	home.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	home.add_theme_constant_override("separation",7)
+	home_scroll.add_child(home)
 	var brand=Label.new()
 	brand.text="PEBA RACE"
 	brand.add_theme_font_size_override("font_size",40)
@@ -389,9 +435,14 @@ func build_ui() -> void:
 	garage_panel.size=Vector2(414,508)
 	garage_panel.add_theme_stylebox_override("panel",ui_panel(Color("#101c2bf5"),Color("#42566a"),12))
 	root.add_child(garage_panel)
+	var garage_layout=VBoxContainer.new()
+	garage_layout.add_theme_constant_override("separation",5)
+	garage_panel.add_child(garage_layout)
 	var scroll=ScrollContainer.new()
+	garage_scroll=scroll
+	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-	garage_panel.add_child(scroll)
+	garage_layout.add_child(scroll)
 	menu=VBoxContainer.new()
 	menu.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	menu.add_theme_constant_override("separation",5)
@@ -445,65 +496,86 @@ func build_ui() -> void:
 	for i in range(TRACK_NAMES.size()):
 		stage_select.add_item(TRACK_NAMES[i],i)
 	stage_select.item_selected.connect(func(i): track_id=i)
-	menu.add_child(stage_select)
+	garage_layout.add_child(stage_select)
 	race_button=menu_button("INICIAR CORRIDA",true)
 	race_button.pressed.connect(start_race)
-	menu.add_child(race_button)
+	garage_layout.add_child(race_button)
+	var fixed_back=menu_button("MENU PRINCIPAL")
+	fixed_back.custom_minimum_size.y=30
+	fixed_back.pressed.connect(show_home)
+	garage_layout.add_child(fixed_back)
 	home_panel.hide()
 	garage_panel.hide()
 	control_layer = Control.new()
-	control_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	control_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(control_layer)
-	stick = Control.new()
-	stick.position = Vector2(24,390)
-	stick.size = Vector2(120,120)
-	stick.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	control_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	stick=Control.new()
+	stick.size=Vector2(142,142)
+	stick.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	control_layer.add_child(stick)
-	var base = Panel.new()
-	base.add_theme_stylebox_override("panel", round_style(Color("#48586b88"),60))
-	base.size = Vector2(120,120)
-	base.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var base=Panel.new()
+	base.add_theme_stylebox_override("panel",ui_panel(Color("#1423348f"),Color("#7c9ab6"),71))
+	base.size=Vector2(142,142)
+	base.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	stick.add_child(base)
-	knob = Panel.new()
-	knob.add_theme_stylebox_override("panel",round_style(Color("#b0c2d6cc"),21))
-	knob.size = Vector2(42,42)
-	knob.position = Vector2(39,39)
-	knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var inner=Panel.new()
+	inner.add_theme_stylebox_override("panel",ui_panel(Color("#23384c44"),Color("#536b80"),54))
+	inner.position=Vector2(17,17)
+	inner.size=Vector2(108,108)
+	inner.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	stick.add_child(inner)
+	knob=Panel.new()
+	knob.add_theme_stylebox_override("panel",ui_panel(Color("#63849cc9"),Color("#e0edf6"),25))
+	knob.size=Vector2(50,50)
+	knob.position=Vector2(46,46)
+	knob.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	stick.add_child(knob)
-	brake_button = Button.new()
-	brake_button.text = "FREIO"
-	brake_button.position = Vector2(800,410)
-	brake_button.size = Vector2(130,90)
-	brake_button.button_down.connect(func(): braking = true)
-	brake_button.button_up.connect(func(): braking = false)
+	brake_button=race_control("FREIO",Color("#b34a36"))
 	control_layer.add_child(brake_button)
-	var back = Button.new()
-	back.text = "GARAGEM"
-	back.position = Vector2(810,15)
+	brake_button.button_down.connect(func(): braking=true)
+	brake_button.button_up.connect(func(): braking=false)
+	camera_button=race_control("CÂMERA",Color("#395b77"))
+	control_layer.add_child(camera_button)
+	camera_button.pressed.connect(cycle_camera)
+	pause_button=race_control("PAUSAR",Color("#395b77"))
+	control_layer.add_child(pause_button)
+	pause_button.pressed.connect(toggle_pause)
+	for i in range(4):
+		var weapon=race_control(["CANHÃO","MÍSSIL","MINA","TURBO"][i],[Color("#a16736"),Color("#a8473b"),Color("#805e9c"),Color("#327a9e")][i])
+		control_layer.add_child(weapon)
+		weapon.pressed.connect(request_action.bind(i))
+		weapon_buttons.append(weapon)
+	var back=race_control("SAIR",Color("#394d60"))
+	back.name="RaceExit"
 	back.pressed.connect(show_garage)
 	control_layer.add_child(back)
-	for i in range(4):
-		var weapon=Button.new()
-		weapon.text=["TIRO","MÍSSIL","MINA","TURBO"][i]
-		weapon.position=Vector2(650+(i%2)*80,330+int(i/2)*64)
-		weapon.size=Vector2(76,58)
-		weapon.pressed.connect(request_action.bind(i))
-		control_layer.add_child(weapon)
+	map_display=Control.new()
+	map_display.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	map_display.draw.connect(draw_minimap)
+	control_layer.add_child(map_display)
 	result_panel=PanelContainer.new()
 	result_panel.position=Vector2(250,45)
 	result_panel.size=Vector2(460,440)
 	root.add_child(result_panel)
 	var result_box=VBoxContainer.new()
+	var result_scroll=ScrollContainer.new()
+	result_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	result_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	result_panel.add_child(result_box)
+	result_box.add_child(result_scroll)
 	result_text=Label.new()
 	result_text.add_theme_font_size_override("font_size",18)
-	result_box.add_child(result_text)
+	result_text.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	result_text.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	result_scroll.add_child(result_text)
 	var next=Button.new()
 	next.text="VOLTAR À GARAGEM"
 	next.pressed.connect(show_garage)
 	result_box.add_child(next)
 	result_panel.hide()
+	root.resized.connect(layout_ui)
+	layout_ui.call_deferred()
 
 func select_car(id: int) -> void:
 	selected = id
@@ -525,6 +597,10 @@ func show_garage() -> void:
 	showroom_page="garage"
 	racing = false
 	result_panel.hide()
+	race_paused=false
+	clear_touch_controls()
+	hud_panel.hide()
+	status_panel.hide()
 	race_status.text=""
 	clear_combat()
 	touch_heading = Vector2.ZERO
@@ -552,6 +628,7 @@ func show_garage() -> void:
 	menu.visible=true
 	control_layer.visible = false
 	hud.text = ""
+	layout_ui()
 
 func start_race() -> void:
 	if not career.owned[selected]:
@@ -565,6 +642,13 @@ func start_race() -> void:
 	home_panel.hide()
 	garage_panel.hide()
 	control_layer.visible = true
+	hud_panel.show()
+	status_panel.show()
+	race_paused=false
+	pause_button.text="PAUSAR"
+	clear_touch_controls()
+	build_minimap()
+	layout_ui()
 	clock = 0
 	countdown = 3
 	racing = true
@@ -580,33 +664,97 @@ func start_race() -> void:
 		var health: float = HP[id]*(1.0+0.12*float(u[1]))
 		racers.append({"node":car,"id":id,"speed":0.0,"idx":idx,"progress":distances[idx]-total_length,"finish":-1.0,"hp":health*float(career.integrity[id]) if i==0 else health,"max_hp":health,"lives":3,"gun":GUN[id]+int(u[3])*4 if GUN[id]>0 else 0,"missiles":MISSILES[id]+int(u[4]) if MISSILES[id]>0 else 0,"mines":MINES[id],"turbo":0.0,"boost":0.0,"cool":0.0,"dead":0.0,"kills":0,"hits":0,"u":u})
 	spawn_supplies()
-	camera.size = 26
 	update_camera(1.0)
 
 func _input(event: InputEvent) -> void:
 	if not racing:
 		return
 	if event is InputEventScreenTouch:
-		if event.pressed and stick.get_global_rect().grow(18).has_point(event.position) and touch_index==-1:
-			touch_index=event.index
-			touch_origin=stick.position+stick.size*0.5
-		elif not event.pressed and event.index==touch_index:
-			touch_index=-1
-			touch_heading=Vector2.ZERO
-	elif event is InputEventScreenDrag and event.index==touch_index:
-		touch_heading=(event.position-touch_origin).limit_length(65)/65.0
-	elif event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
-		if event.pressed and stick.get_global_rect().grow(18).has_point(event.position):
-			mouse_drag=true
-			touch_origin=stick.position+stick.size*0.5
-		elif not event.pressed:
-			mouse_drag=false
-			if touch_index==-1:
+		if event.pressed:
+			if camera_button.get_global_rect().has_point(event.position):
+				cycle_camera()
+				get_viewport().set_input_as_handled()
+				return
+			if pause_button.get_global_rect().has_point(event.position):
+				toggle_pause()
+				get_viewport().set_input_as_handled()
+				return
+			if race_paused:
+				return
+			if brake_button.get_global_rect().grow(6).has_point(event.position):
+				brake_touch=event.index
+				braking=true
+				get_viewport().set_input_as_handled()
+				return
+			for i in range(weapon_buttons.size()):
+				if weapon_buttons[i].get_global_rect().grow(3).has_point(event.position):
+					touch_actions[event.index]=i
+					request_action(i)
+					if i==0:
+						held_weapon="gun"
+					get_viewport().set_input_as_handled()
+					return
+			if touch_index==-1 and stick.get_global_rect().grow(24).has_point(event.position):
+				touch_index=event.index
+				touch_origin=stick.get_global_rect().get_center()
+				touch_heading=(event.position-touch_origin).limit_length(64)/64.0
+				get_viewport().set_input_as_handled()
+		else:
+			if event.index==brake_touch:
+				brake_touch=-1
+				braking=false
+				get_viewport().set_input_as_handled()
+			if touch_actions.has(event.index):
+				if touch_actions[event.index]==0:
+					held_weapon=""
+				touch_actions.erase(event.index)
+				get_viewport().set_input_as_handled()
+			if event.index==touch_index:
+				touch_index=-1
 				touch_heading=Vector2.ZERO
+				get_viewport().set_input_as_handled()
+	elif event is InputEventScreenDrag and event.index==touch_index:
+		touch_heading=(event.position-touch_origin).limit_length(64)/64.0
+		get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and touch_index==-1 and not race_paused:
+		if event.pressed and stick.get_global_rect().grow(24).has_point(event.position):
+			mouse_drag=true
+			touch_origin=stick.get_global_rect().get_center()
+			touch_heading=(event.position-touch_origin).limit_length(64)/64.0
+			get_viewport().set_input_as_handled()
+		elif not event.pressed and mouse_drag:
+			mouse_drag=false
+			touch_heading=Vector2.ZERO
+			get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion and mouse_drag and touch_index==-1:
-		touch_heading=(event.position-touch_origin).limit_length(65)/65.0
+		touch_heading=(event.position-touch_origin).limit_length(64)/64.0
+		get_viewport().set_input_as_handled()
+
+func clear_touch_controls() -> void:
+	touch_index=-1
+	brake_touch=-1
+	braking=false
+	mouse_drag=false
+	touch_heading=Vector2.ZERO
+	touch_actions.clear()
+	held_weapon=""
+	pending_weapon=""
+	turbo_request=false
+
+func toggle_pause() -> void:
+	race_paused=not race_paused
+	clear_touch_controls()
+	pause_button.text="RETOMAR" if race_paused else "PAUSAR"
+
+func cycle_camera() -> void:
+	camera_mode=(camera_mode+1)%CAMERA_NAMES.size()
+	camera_button.text="CÂMERA "+str(camera_mode+1)
+	if racing:
+		update_camera(1.0)
 
 func _physics_process(delta: float) -> void:
+	if racing and race_paused:
+		return
 	if racing and racers.size()>0 and (racers[0].finish>=0 or racers[0].lives<=0):
 		for i in range(6):
 			if racing:
@@ -624,12 +772,14 @@ func race_step(delta: float) -> void:
 		hud.text="LARGADA  "+str(ceili(countdown))
 		return
 	clock += delta
+	if held_weapon!="":
+		pending_weapon=held_weapon
 	combat_step(delta)
 	var direction = touch_heading
 	var keyboard = Vector2(float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT))-float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)),float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN))-float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)))
 	if keyboard.length()>0:
 		direction=keyboard.normalized()
-	knob.position=Vector2(39,39)+direction*35
+	knob.position=Vector2(46,46)+direction*46
 	for i in range(racers.size()):
 		var r = racers[i]
 		var car: Node3D = r.node
@@ -644,6 +794,8 @@ func race_step(delta: float) -> void:
 		var idx = nearest(car.position)
 		var distance = car.position.distance_to(path_points[idx])
 		var desired = direction
+		if i==0 and camera_mode==3:
+			desired=direction.rotated(-camera.rotation.y)
 		if i!=0:
 			var ahead=(idx+8)%path_points.size()
 			var target=path_points[ahead]
@@ -656,8 +808,11 @@ func race_step(delta: float) -> void:
 		if throttle:
 			var heading = atan2(desired.x,desired.y)
 			car.rotation.y=rotate_toward(car.rotation.y,heading,TURNS[r.id]*(1.0+0.045*float(r.u[2]))*delta)
-		var target_speed = max_speed if throttle and not brake else 0.0
-		r.speed=move_toward(r.speed,target_speed,delta*(ACCELS[r.id]*(1.0+0.09*float(r.u[0])) if throttle and not brake else 42.0 if brake else 9.0))
+		var target_speed = max_speed*clampf(desired.length(),0.0,1.0) if throttle and not brake else 0.0
+		if i==0 and throttle:
+			var alignment=absf(wrapf(atan2(desired.x,desired.y)-car.rotation.y,-PI,PI))
+			target_speed*=lerpf(1.0,0.35,clampf(alignment/1.6,0,1))
+		r.speed=move_toward(r.speed,target_speed,delta*(ACCELS[r.id]*(1.0+0.09*float(r.u[0])) if throttle and not brake else 28.0 if brake else 12.0))
 		car.position += Vector3(sin(car.rotation.y),0,cos(car.rotation.y))*r.speed*delta
 		idx=nearest(car.position)
 		var offset = car.position-path_points[idx]
@@ -692,7 +847,18 @@ func race_step(delta: float) -> void:
 		if racers[i].progress>p.progress:
 			rank+=1
 	hud.text="VOLTA %d/3  |  POS %d/6  |  %d km/h\n%.1f s  |  GODOT %s" % [clampi(int(p.progress/total_length)+1,1,3),rank,int(p.speed*3.6),clock,VERSION]
-	race_status.text="HP %d%%  |  VIDAS %d\nTIRO %d  MÍSSIL %d  MINA %d\nTURBO %d%%  |  FPS %d" % [int(100*p.hp/p.max_hp),p.lives,p.gun,p.missiles,p.mines,int(p.turbo),Engine.get_frames_per_second()]
+	race_status.text="INTEGRIDADE %d%%  ·  VIDAS %d\nTURBO %d%%  ·  %d FPS" % [int(100*p.hp/p.max_hp),p.lives,int(p.turbo),Engine.get_frames_per_second()]
+	race_meter.value=100*p.hp/p.max_hp
+	boost_meter.value=p.turbo
+	weapon_buttons[0].text="CANHÃO\n"+str(p.gun)
+	weapon_buttons[1].text="MÍSSIL\n"+str(p.missiles)
+	weapon_buttons[2].text="MINA\n"+str(p.mines)
+	weapon_buttons[3].text="TURBO\n"+("PRONTO" if p.turbo>=100 else str(int(p.turbo))+"%")
+	weapon_buttons[0].modulate=Color.WHITE if p.gun>0 else Color("#84909a")
+	weapon_buttons[1].modulate=Color.WHITE if p.missiles>0 else Color("#84909a")
+	weapon_buttons[2].modulate=Color.WHITE if p.mines>0 else Color("#84909a")
+	weapon_buttons[3].modulate=Color.WHITE if p.turbo>=100 else Color("#84909a")
+	map_display.queue_redraw()
 	if p.finish>=0 or p.lives<=0:
 		if finish_wait<0:
 			finish_wait=clock
@@ -705,10 +871,101 @@ func race_step(delta: float) -> void:
 			finish_race()
 
 func update_camera(delta: float) -> void:
-	var p: Vector3 = racers[0].node.position
-	var target = p+Vector3(0,25,0)
-	camera.position=target if delta>=1 else camera.position.lerp(target,1-exp(-delta*7))
-	camera.rotation_degrees=Vector3(-90,0,0)
+	if racers.is_empty():
+		return
+	var car: Node3D=racers[0].node
+	var p=car.position
+	var forward=Vector3(sin(car.rotation.y),0,cos(car.rotation.y))
+	var target=p+Vector3(0,25,0)
+	var look=p
+	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+	match camera_mode:
+		0:
+			camera.size=25
+		1:
+			camera.size=39
+		2:
+			camera.size=29
+			target=p+Vector3(0,27,15)
+		3:
+			camera.size=22
+			target=p-forward*12+Vector3.UP*19
+			look=p+forward*4
+	camera.position=target if delta>=1 else camera.position.lerp(target,1-exp(-delta*8))
+	if camera_mode<=1:
+		camera.rotation_degrees=Vector3(-90,0,0)
+	else:
+		camera.look_at(look,Vector3.UP)
+
+func race_control(label_: String,color: Color) -> Button:
+	var button=Button.new()
+	button.text=label_
+	button.focus_mode=Control.FOCUS_NONE
+	button.add_theme_font_size_override("font_size",15)
+	var normal=round_style(Color(color.r,color.g,color.b,0.82),13)
+	normal.set_border_width_all(1)
+	normal.border_color=color.lightened(0.45)
+	var pressed=round_style(color.lightened(0.24),13)
+	pressed.set_border_width_all(2)
+	pressed.border_color=Color.WHITE
+	button.add_theme_stylebox_override("normal",normal)
+	button.add_theme_stylebox_override("hover",normal)
+	button.add_theme_stylebox_override("pressed",pressed)
+	return button
+
+func layout_ui() -> void:
+	if not is_instance_valid(ui_root):
+		return
+	ui_size=get_viewport().get_visible_rect().size
+	var w=ui_size.x
+	var h=ui_size.y
+	var portrait=w<h
+	var panel_w=minf(w-24,420 if not portrait else 560)
+	home_panel.position=Vector2(12,12) if not portrait else Vector2((w-panel_w)/2,12)
+	home_panel.size=Vector2(panel_w,h-24 if not portrait else h*0.58)
+	garage_panel.position=home_panel.position
+	garage_panel.size=Vector2(panel_w,h-24 if not portrait else h*0.67)
+	hud_panel.position=Vector2(10,10)
+	hud_panel.size=Vector2(245,72)
+	status_panel.position=Vector2(w-238,10)
+	status_panel.size=Vector2(228,88)
+	var control_y=h-152
+	stick.position=Vector2(14,control_y)
+	brake_button.position=Vector2(w-108,h-68)
+	brake_button.size=Vector2(94,54)
+	var x=w-210
+	for i in range(4):
+		weapon_buttons[i].position=Vector2(x+(i%2)*99,h-194+int(i/2)*63)
+		weapon_buttons[i].size=Vector2(94,57)
+	camera_button.position=Vector2(w-213,112)
+	camera_button.size=Vector2(98,38)
+	pause_button.position=Vector2(w-108,112)
+	pause_button.size=Vector2(94,38)
+	var exit_button=control_layer.get_node("RaceExit") as Button
+	exit_button.position=Vector2(w-108,157)
+	exit_button.size=Vector2(94,36)
+	map_display.position=Vector2(12,94)
+	map_display.size=Vector2(126,86)
+	result_panel.position=Vector2(maxf(8,(w-480)/2),10)
+	result_panel.size=Vector2(minf(480,w-16),h-20)
+
+func build_minimap() -> void:
+	map_path.clear()
+	for i in range(0,path_points.size(),4):
+		var p=path_points[i]
+		map_path.append(Vector2(p.x,p.z)*1.05+Vector2(63,43))
+	if map_path.size()>0:
+		map_path.append(map_path[0])
+	map_display.queue_redraw()
+
+func draw_minimap() -> void:
+	if not racing or map_path.size()<2:
+		return
+	map_display.draw_rect(Rect2(Vector2.ZERO,map_display.size),Color("#101c2bc0"))
+	map_display.draw_polyline(map_path,Color("#9aadb9"),3.0,true)
+	for i in range(racers.size()):
+		var p: Vector3=racers[i].node.position
+		map_display.draw_circle(Vector2(p.x,p.z)*1.05+Vector2(63,43),3.2 if i==0 else 2.4,Color("#ffbf69") if i==0 else Color("#d3e6f3"))
 
 func round_style(color: Color,radius: int) -> StyleBoxFlat:
 	var style=StyleBoxFlat.new()
@@ -740,6 +997,7 @@ func refresh_garage() -> void:
 	buy_button.text=("REPARAR" if career.owned[selected] else "COMPRAR")+" $"+str(price)
 	buy_button.disabled=price==0 or career.money<price
 	race_button.disabled=not career.owned[selected]
+	race_button.text="INICIAR CORRIDA" if career.owned[selected] else "COMPRE O VEÍCULO PARA CORRER"
 	for i in range(6):
 		var cost: int=COSTS[i]*(int(u[i])+1)
 		upgrade_buttons[i].text="%s %d/5 · $%d" % [UPGRADES[i],u[i],cost]
@@ -882,6 +1140,9 @@ func combat_step(delta: float) -> void:
 func finish_race() -> void:
 	racing=false
 	control_layer.hide()
+	hud_panel.hide()
+	status_panel.hide()
+	clear_touch_controls()
 	race_status.text=""
 	var order: Array=[0,1,2,3,4,5]
 	order.sort_custom(func(a,b):
@@ -949,8 +1210,8 @@ func ui_panel(bg: Color,edge: Color,radius: int) -> StyleBoxFlat:
 	style.border_color=edge
 	style.content_margin_left=12
 	style.content_margin_right=12
-	style.content_margin_top=10
-	style.content_margin_bottom=10
+	style.content_margin_top=5
+	style.content_margin_bottom=5
 	return style
 
 func racing_theme() -> Theme:
@@ -969,7 +1230,7 @@ func racing_theme() -> Theme:
 func menu_button(label_: String,primary: bool=false) -> Button:
 	var button=Button.new()
 	button.text=label_
-	button.custom_minimum_size.y=36
+	button.custom_minimum_size.y=38
 	if primary:
 		button.add_theme_stylebox_override("normal",ui_panel(Color("#ad4c1e"),Color("#ffac62"),7))
 		button.add_theme_stylebox_override("hover",ui_panel(Color("#d06122"),Color("#ffc38e"),7))
